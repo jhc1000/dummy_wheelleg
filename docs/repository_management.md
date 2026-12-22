@@ -112,8 +112,10 @@ README 명령은 실제 패키지의 entry point와 launch 파일 이름에 맞�
 ### 브랜치
 
 - 기준 브랜치는 `main` 하나로 시작한다. 안정된 배포 지점은 Git tag/release로 표시한다.
-- 짧은 작업 브랜치: `feature/<issue>-<summary>`, `fix/<issue>-<summary>`, `docs/<issue>-<summary>`.
-- Issue 한 개의 목표를 한 브랜치에서 다룬다. 관련 없는 기능이나 정리를 한 PR에 섞지 않는다.
+- 팀원마다 GitHub 사용자 이름 그대로 개인 통합 브랜치를 한 개 만든다(예: `chan-dev`). 이 브랜치는 팀원의 작업 결과를 모으는 곳이며 `main`과 구분한다.
+- Issue마다 개인 브랜치에서 `feature/<issue>-<summary>`, `fix/<issue>-<summary>`, `docs/<issue>-<summary>` 형식의 작업 브랜치를 만든다. 작업 브랜치의 PR 대상은 해당 팀원의 개인 브랜치다.
+- 개인 브랜치에서 `main`으로 별도의 최종 PR을 열어 기본 코드를 갱신한다. `main` 보호 규칙은 그대로 적용되므로 팀장 Code Owner 승인을 받아야 한다.
+- Issue 한 개의 목표를 한 작업 브랜치에서 다룬다. 관련 없는 기능이나 정리를 한 PR에 섞지 않는다.
 - PR 전 본인 브랜치에서 `main` 변경을 반영하고, 충돌은 feature branch에서 해결한다.
 - PR이 merge된 뒤 원격 작업 브랜치를 정리하는 일은 관리자만 수행한다. 팀원용 작업 방법은 [팀원 가이드](team_member_guide.md), 관리자용 삭제 절차는 아래를 참고한다.
 
@@ -137,7 +139,7 @@ git fetch --prune
 
 ### Issues와 Project board
 
-Issue에는 문제/목표, 완료 조건, 영향 패키지, 예상 인터페이스 변경, 재현 단계 또는 참고자료를 적는다. 라벨은 `control`, `simulation`, `ui`, `interfaces`, `vision`, `docs`, `bug`, `feature` 정도로 시작한다. Project board는 `Backlog → Ready → In progress → Review → Done`으로 운영하고 각 항목에 담당자와 우선순위를 둔다.
+Issue에는 문제/목표, 완료 조건, 영향 패키지, 예상 인터페이스 변경, 재현 단계 또는 참고자료를 적는다. 라벨은 `control`, `simulation`, `ui`, `interfaces`, `vision`, `docs`, `bug`, `feature` 같은 영역/종류와 별도로 팀원마다 `owner:<github-username>` 형식의 담당자 라벨을 만든다. 실제 담당자는 GitHub Assignees에도 지정한다. Project board는 `Backlog → Ready → In progress → Review → Done`으로 운영하고 각 항목에 담당자와 우선순위를 둔다.
 
 ### Pull Request
 
@@ -172,7 +174,7 @@ GitHub PR은 변경 토론, 코드 검토, 자동 checks를 merge 전에 모아�
 
 ### 연습 예시: Issue → 브랜치 → PR
 
-아래 흐름과 복사해 쓸 수 있는 메시지 본문은 [팀원 저장소 관리 가이드](team_member_guide.md)에 자세히 정리했다. 요약하면 Issue에 목표와 완료 조건을 기록하고 `feature/42-gait-trajectory` 브랜치에서 구현·검증한 다음, `main`을 대상으로 PR을 연다. 팀원은 팀장 `@jhc1000`의 Code Owner 승인을 받은 뒤 merge한다. 팀장은 관리자 권한으로 승인 규칙을 우회할 수 있지만, 팀원은 우회할 수 없다.
+아래 흐름과 복사해 쓸 수 있는 메시지 본문은 [팀원 저장소 관리 가이드](team_member_guide.md)에 자세히 정리했다. 요약하면 Issue에 목표와 완료 조건을 기록하고 `chan-dev` 개인 브랜치에서 `feature/42-gait-trajectory`를 만들어 작업한 뒤, 작업 브랜치를 `chan-dev`로 보내는 PR을 연다. 준비된 변경은 `chan-dev`에서 `main`으로 최종 PR을 열고 팀장 `@jhc1000`의 Code Owner 승인을 받는다. Issue에는 `owner:chan-dev` 라벨과 Assignee를 지정한다. 팀장은 관리자 권한으로 승인 규칙을 우회할 수 있지만, 팀원은 우회할 수 없다.
 
 ## 7. ROS 2 CI와 검증 기준
 
@@ -204,9 +206,14 @@ ROS 2의 [colcon 튜토리얼](https://docs.ros.org/en/rolling/Tutorials/Beginne
 git clone https://github.com/jhc1000/dummy_wheelleg.git
 cd dummy_wheelleg
 
-# Issue #42 작업 시작
+# GitHub 이름이 chan-dev인 팀원의 개인 브랜치 최초 생성
 git switch main
 git pull --ff-only origin main
+git switch -c chan-dev
+git push -u origin chan-dev
+
+# Issue #42 작업 브랜치 생성
+git switch chan-dev
 git switch -c feature/42-gait-trajectory
 
 # 변경 및 검증
@@ -223,7 +230,7 @@ git commit -m "feat(control): add gait trajectory generator"
 git push -u origin feature/42-gait-trajectory
 ```
 
-GitHub에서 `feature/42-gait-trajectory`를 `main`으로 보내는 PR을 열고 본문에 `Closes #42`를 적는다. 팀장은 Code Owner로 변경을 검토하고 승인한다. 새 커밋은 이전 승인을 무효화하므로 다시 승인을 받아야 한다. 팀원은 승인과 PR 대화 해결 후 merge할 수 있다. 각 팀원은 독립 clone/worktree를 사용하고 동일한 작업 디렉터리를 동시에 수정하지 않는다. 자세한 절차는 [팀원 가이드](team_member_guide.md)를 따른다.
+GitHub에서 `feature/42-gait-trajectory`를 `chan-dev`로 보내는 PR을 열어 개인 브랜치에 작업을 모은다. Issue 완료 후 `chan-dev`를 `main`으로 보내는 최종 PR을 열고 본문에 `Closes #42`를 적는다. 팀장은 Code Owner로 `main` 대상 PR을 검토하고 승인한다. 새 커밋은 이전 승인을 무효화하므로 다시 승인을 받아야 한다. 각 팀원은 독립 clone/worktree를 사용하고 동일한 작업 디렉터리를 동시에 수정하지 않는다. 자세한 절차는 [팀원 가이드](team_member_guide.md)를 따른다.
 
 ## 10. 저장소 운영 점검 체크리스트
 
