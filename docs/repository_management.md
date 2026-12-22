@@ -9,7 +9,7 @@
 
 - 실행 환경이 프로젝트의 `.git` 경로를 읽기 전용으로 마운트하므로 Git 메타데이터는 프로젝트의 `.git-data/`에 분리했다. `GIT_DIR`과 `GIT_WORK_TREE` 환경 변수를 사용해야 한다. 상위 `/home/chan` 저장소를 remote로 설정하거나 push하지 않는다.
 - 저장소 [`jhc1000/dummy_wheelleg`](https://github.com/jhc1000/dummy_wheelleg)는 공개이며 기본 브랜치는 `main`이다. 팀장 계정은 `jhc1000`이다.
-- `main`에 classic branch protection rule을 만들었다. PR 필수, 승인 1개, Code Owner 승인 필수, 새 커밋에서 stale 승인 해제, 대화 해결, 관리자 우회 금지, force push 및 삭제 금지를 적용했다. GitHub 설정에서 규칙이 `main` 한 개 브랜치에 적용됨을 확인했다.
+- `main`에 classic branch protection rule을 만들었다. PR 필수, 승인 1개, Code Owner 승인 필수, 새 커밋에서 stale 승인 해제, 대화 해결을 적용했다. 관리자 우회는 팀장에게 허용했으며 force push 및 삭제는 계속 금지한다. GitHub 설정에서 규칙이 `main` 한 개 브랜치에 적용됨을 확인했다.
 - `.github/CODEOWNERS`는 프로젝트 전역 소유자로 `@jhc1000`을 지정한다. 다른 멤버는 아직 collaborator로 초대하지 않았다.
 - 현재 `build/`, `install/`, `log/`는 colcon 빌드 산출물이므로 버전 관리에 넣지 않는다.
 - 저장소 루트 README, `.gitignore`, Apache-2.0 `LICENSE`를 추가했다. ROS 패키지의 라이선스 메타데이터도 `Apache-2.0`으로 맞췄다. 이 실행 환경은 `.git`을 읽기 전용 마운트로 제공하므로 Git 메타데이터는 `.git-data/`에 따로 두었다. 제3자 자료의 별도 라이선스와 저작권 고지는 계속 확인·보존한다.
@@ -131,55 +131,28 @@ GitHub PR은 변경 토론, 코드 검토, 자동 checks를 merge 전에 모아�
 
 ## 6. `main` 보호 및 접근 권한
 
-`main`은 직접 push할 수 없고 Pull Request를 통해서만 변경한다. 팀장 `@jhc1000`의 Code Owner 승인을 필수로 설정해 다른 팀원의 승인만으로는 merge할 수 없다. 이 규칙은 저장소 관리자에게도 적용된다.
+팀원(Write 권한)은 `main`에 직접 push하거나 팀장 승인 없이 PR을 merge할 수 없다. PR에는 승인 1개와 Code Owner 승인이 필요하며, 프로젝트 Code Owner는 팀장 `@jhc1000`이다. 팀장은 저장소 관리자이므로 관리자 우회를 사용해 팀원 승인 없이 본인 변경을 merge하거나 직접 push할 수 있다.
+
+현재 저장소의 classic branch protection rule은 `main`에 적용 중이다. PR 필수, 승인 1개, Code Owner 승인, 새 커밋 push 시 기존 승인 해제, 대화 해결을 요구한다. “Do not allow bypassing the above settings”는 꺼 두어 관리자 `@jhc1000`만 이 요구를 우회할 수 있다. Force push와 브랜치 삭제는 “Rules applied to everyone including administrators”에서 계속 금지되어 관리자도 할 수 없다.
 
 ### GitHub 설정
 
-1. `.github/CODEOWNERS`에 팀장 계정을 지정한다. 코드 소유자 리뷰 요구 설정은 CODEOWNERS 파일이 기본 브랜치에 들어간 뒤 활성화한다.
-2. 저장소 `Settings → Branches → Add branch protection rule`에서 branch name pattern을 `main`으로 둔다. 브랜치 규칙에서 다음을 켠다.
+1. `.github/CODEOWNERS`에 `* @jhc1000`을 지정한다. Code Owner 승인 요구는 CODEOWNERS 파일이 기본 브랜치에 들어간 뒤 켠다.
+2. 공개 저장소의 `Settings → Branches → Add branch protection rule`에서 branch name pattern을 `main`으로 설정하고 다음을 켠다.
    - Require a pull request before merging
    - Required approvals: `1`
    - Require review from Code Owners
    - Dismiss stale pull request approvals when new commits are pushed
    - Require conversation resolution before merging
-   - Prevent force pushes 및 branch deletion
-   - 관리자도 규칙을 우회하지 못하도록 관리자 적용(enforce administrators)을 켠다.
-3. PR author 본인의 승인은 승인으로 셈하지 않는다. 다른 팀원이 만든 PR에 팀장이 Code Owner로 승인하는 흐름을 사용한다. 팀장이 직접 작성한 PR은 본인이 승인할 수 없으므로, 예외가 필요하면 팀 정책에 따라 별도 승인자를 추가해야 한다.
-4. `Settings → Collaborators`에서 팀원에게 필요한 최소 권한만 준다. 개인 계정 소유 저장소에서는 팀 단위 권한 관리 대신 각 collaborator를 초대한다. 일반 개발자는 Write, 저장소 관리 담당자만 Admin으로 둔다.
+3. 팀장이 일반 PR 승인 규칙을 우회할 수 있게 하려면 “Do not allow bypassing the above settings”를 끈다. 관리자에게만 적용되는 우회이므로 팀원에게 Admin 권한을 주지 않는다. 일반 팀원은 Write 권한으로 초대한다.
+4. “Rules applied to everyone including administrators”에서 Allow force pushes와 Allow deletions를 끄면 팀장도 force push하거나 `main`을 삭제할 수 없다.
+5. PR author 본인의 승인은 승인으로 계산되지 않는다. 팀원이 만든 PR은 팀장이 Code Owner로 승인하고, 팀장 본인 변경은 관리자 우회로 반영할 수 있다.
 
-현재 저장소의 Rulesets 생성 화면은 “이 비공개 저장소에서는 GitHub Team 조직 계정으로 옮기기 전까지 ruleset이 적용되지 않는다”고 표시했다. GitHub 문서상 개인 비공개 저장소의 보호 브랜치와 Code Owners 강제는 GitHub Pro 이상이 필요하다. 따라서 개인 계정을 유지하려면 Pro 플랜을 확인한 뒤 `Settings → Branches → Add classic branch protection rule`을 사용하고, rulesets를 쓰려면 Team 조직 계정으로 이전한 뒤 활성화한다. 플랜을 바꾸거나 저장소를 이전하지 않는 한 현재는 승인 정책이 강제되지 않는다.
+공개 저장소에서는 GitHub Free에서도 classic branch protection을 사용할 수 있다. 보호 브랜치는 PR과 Code Owner 리뷰 요구를 강제할 수 있으며, 관리자에게는 기본적으로 우회 권한이 적용될 수 있다. 자세한 내용은 [GitHub 보호 브랜치](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)와 [Code Owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners)를 참고한다.
 
-규칙을 사용할 수 있게 되면 `main` 규칙을 만들고 PR 필수, 승인 1개, Code Owner 승인 필수, 새 커밋에서 이전 승인 해제, 대화 해결 필수, force push와 삭제 금지를 켠다. 관리자도 반드시 따르게 하려면 classic rule에서 관리자 적용(enforce administrators)을 켜거나 ruleset bypass 목록을 비워둔다. Code Owner 승인 요구는 PR에서 해당 파일 소유자가 승인하도록 요구하므로, `* @jhc1000`으로 지정하면 일반 팀원의 승인만으로 통과할 수 없다. `CODEOWNERS` 자체의 소유권도 별도 지정한다. [GitHub 보호 브랜치 및 플랜 조건](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches), [GitHub 플랜](https://docs.github.com/en/get-started/learning-about-github/githubs-plans) [GitHub 보호 브랜치 및 플랜 조건](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches), [Code Owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners)
+`Settings → Collaborators`에서 팀원 계정을 초대하고 `Write` 권한을 부여한다. Admin은 팀장 `@jhc1000`에게만 유지해야 팀장 우회 예외가 다른 팀원에게 확대되지 않는다.
 
 ### 연습 예시: Issue → 브랜치 → PR
-
-**Issue #12 예시**
-
-```text
-제목: [control] 보행 궤적 생성기 추가
-목표: wheelleg_control_node에서 단계별 보행 궤적을 생성한다.
-완료 조건:
-- 입력 명령이 기존 인터페이스와 호환된다.
-- 단위/시뮬레이션 검증 결과를 PR에 첨부한다.
-영향 범위: robot_control
-제외 범위: CAN 프로토콜 변경
-```
-
-팀원은 Issue 번호를 브랜치명에 넣어 작업한다.
-
-```bash
-git switch main
-git pull --ff-only
-git switch -c feature/12-gait-trajectory
-# 변경 및 확인
-git add src/robot_control docs
-git commit -m "feat(control): add gait trajectory generator"
-git push -u origin feature/12-gait-trajectory
-```
-
-GitHub에서 `feature/12-gait-trajectory`를 `main`으로 보내는 PR을 만들고, 제목은 `feat(control): add gait trajectory generator`, 본문은 `Closes #12` 및 변경 요약·검증 결과·미검증 항목을 적는다. 자동 checks가 통과하면 팀장 `@jhc1000`이 파일 변경을 검토하고 Approve한다. 수정 요청이 있으면 팀원이 같은 브랜치에 추가 커밋을 push하고 다시 리뷰를 요청한다. 새 커밋으로 기존 승인이 무효화되므로 최종 변경을 다시 확인한 뒤 승인한다. 이 설정으로 다른 팀원의 승인만 받은 PR은 Code Owner 승인이 없어 merge할 수 없다.
-
-Issue는 목표와 완료 조건을 기록하고, 브랜치는 변경을 격리하며, PR은 변경·검증·승인을 모으는 단위로 쓴다. Issue 하나당 가능한 한 하나의 목적과 PR을 연결한다.
 
 ## 7. ROS 2 CI와 검증 기준
 
@@ -225,7 +198,7 @@ git commit -m "feat(control): add gait trajectory generator"
 git push -u origin feature/42-gait-trajectory
 ```
 
-GitHub에서 Issue를 연결한 PR을 열고, 팀장 `@jhc1000`의 Code Owner 승인을 받은 뒤 merge한다. 보호 규칙이 승인과 PR을 강제하므로 팀원은 `main`에 직접 push하거나 팀장 승인 없이 merge할 수 없다. 각자 독립 clone/worktree를 사용하고 동일한 작업 디렉터리를 동시에 수정하지 않는다.
+팀원은 Issue를 연결한 PR을 열고, 팀장 `@jhc1000`의 Code Owner 승인을 받은 뒤 merge한다. 팀장은 관리자 우회로 본인의 변경을 승인 없이 반영할 수 있다. 각자 독립 clone/worktree를 사용하고 동일한 작업 디렉터리를 동시에 수정하지 않는다.
 
 ## 10. 저장소 운영 점검 체크리스트
 
@@ -237,7 +210,8 @@ GitHub에서 Issue를 연결한 PR을 열고, 팀장 `@jhc1000`의 Code Owner �
 - [ ] README의 setup/launch 명령이 현재 패키지와 일치한다.
 - [ ] Jazzy clean build 및 최소 테스트 결과를 재현했다.
 - [x] 공개 저장소 `dummy_wheelleg`의 기본 브랜치가 `main`이다.
-- [x] PR 필수, 팀장 Code Owner 승인, 관리자 우회 금지, force push/delete 금지를 적용했다.
+- [x] 팀원 PR에 팀장 Code Owner 승인 필수이며, 관리자 우회는 팀장에게만 허용했다.
+- [x] force push 및 `main` 삭제는 관리자 포함 모두 금지했다.
 - [ ] 팀원은 필요한 경우 최소 Write 권한으로 초대한다. 팀장 계정은 CODEOWNERS에 등록되어 있다.
 - [ ] 대용량 GIF/모델/bag 배포 방식을 정했다.
 
