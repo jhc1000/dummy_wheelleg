@@ -1,15 +1,16 @@
 # GitHub 저장소 및 팀 코드 관리 가이드
 
-**GitHub 저장소:** `dummy_wheelleg` (비공개, 기본 브랜치 `main`)  
+**GitHub 저장소:** [`jhc1000/dummy_wheelleg`](https://github.com/jhc1000/dummy_wheelleg) (공개, 기본 브랜치 `main`)  
 **작성일:** 2026-12-22
 
-이 문서는 비공개 GitHub 저장소 `dummy_wheelleg`에서 팀원이 서로의 작업을 덮어쓰지 않고, 팀장 승인을 거쳐 `main`에 변경을 반영하도록 운영하는 방법을 정리한다. GitHub 기능과 정책은 변경될 수 있으므로 실제 공개 시 공식 문서를 다시 확인한다.
+이 문서는 공개 GitHub 저장소 `dummy_wheelleg`에서 팀원이 작업 브랜치와 PR을 사용하고, 팀장 승인을 거쳐 `main`에 변경을 반영하도록 운영하는 방법을 정리한다. GitHub 기능과 정책은 변경될 수 있으므로 실제 공개 시 공식 문서를 다시 확인한다.
 
 ## 현재 상태와 공개 전 주의점
 
 - 실행 환경이 프로젝트의 `.git` 경로를 읽기 전용으로 마운트하므로 Git 메타데이터는 프로젝트의 `.git-data/`에 분리했다. `GIT_DIR`과 `GIT_WORK_TREE` 환경 변수를 사용해야 한다. 상위 `/home/chan` 저장소를 remote로 설정하거나 push하지 않는다.
-- GitHub 비공개 저장소 [`jhc1000/dummy_wheelleg`](https://github.com/jhc1000/dummy_wheelleg)를 생성했고, 로컬 첫 커밋을 `main`에 push했다. 팀장 계정은 `jhc1000`이다. 저장소는 private 상태다.
-- GitHub Settings에서 확인했을 때 현재 private 저장소의 rulesets는 GitHub Team 조직 계정으로 옮기기 전까지 적용되지 않는다고 표시됐다. 아직 `main` 보호 규칙은 활성화하지 않았다. 개인 계정 private 저장소에서 강제 보호를 쓰려면 GitHub Pro 이상의 기능이 필요하다. 다른 멤버는 아직 초대하지 않았다.
+- 저장소 [`jhc1000/dummy_wheelleg`](https://github.com/jhc1000/dummy_wheelleg)는 공개이며 기본 브랜치는 `main`이다. 팀장 계정은 `jhc1000`이다.
+- `main`에 classic branch protection rule을 만들었다. PR 필수, 승인 1개, Code Owner 승인 필수, 새 커밋에서 stale 승인 해제, 대화 해결, 관리자 우회 금지, force push 및 삭제 금지를 적용했다. GitHub 설정에서 규칙이 `main` 한 개 브랜치에 적용됨을 확인했다.
+- `.github/CODEOWNERS`는 프로젝트 전역 소유자로 `@jhc1000`을 지정한다. 다른 멤버는 아직 collaborator로 초대하지 않았다.
 - 현재 `build/`, `install/`, `log/`는 colcon 빌드 산출물이므로 버전 관리에 넣지 않는다.
 - 저장소 루트 README, `.gitignore`, Apache-2.0 `LICENSE`를 추가했다. ROS 패키지의 라이선스 메타데이터도 `Apache-2.0`으로 맞췄다. 이 실행 환경은 `.git`을 읽기 전용 마운트로 제공하므로 Git 메타데이터는 `.git-data/`에 따로 두었다. 제3자 자료의 별도 라이선스와 저작권 고지는 계속 확인·보존한다.
 - `docs/media/gazebo_demo_720.gif`는 약 28 MB다. GitHub 일반 Git 파일 제한보다 작지만, 반복 변경 시 Git 이력이 커진다. 공개 전에 GIF 최적화나 영상의 Release/별도 보관을 검토한다.
@@ -58,7 +59,7 @@ git diff --cached --stat
 
 일반적인 개발 환경에서 `.git` 경로를 사용할 수 있다면 새 복사본에서 `git init -b main`으로 시작하면 된다. 여기서는 실행 환경이 `.git`을 읽기 전용으로 마운트해 `.git-data/`를 사용한다. 다른 환경에서 계속 작업하려면 프로젝트 파일을 새 경로에 복사하고 `.git-data/`는 제외한 뒤, 새 경로에서 표준 `git init -b main`을 실행한다.
 
-초기 업로드 때 상위 폴더와 빌드 산출물이 제외된 것을 확인했다. GitHub에서 이름 `dummy_wheelleg`, visibility `Private`로 생성하고 `https://github.com/jhc1000/dummy_wheelleg.git`을 `origin`으로 연결했다. 첫 커밋 `b059dcf`를 `main`으로 push했다. 이후 작업은 이 브랜치 흐름으로 진행한다.
+초기 업로드 때 상위 폴더와 빌드 산출물이 제외된 것을 확인했다. GitHub에서 이름 `dummy_wheelleg`으로 생성하고 visibility를 `Public`으로 설정한 뒤 `https://github.com/jhc1000/dummy_wheelleg.git`을 `origin`으로 연결했다. 첫 커밋 `b059dcf`를 `main`으로 push했다. 이후 작업은 이 브랜치 흐름으로 진행한다.
 
 **기존 상위 저장소를 프로젝트 저장소처럼 재사용하지 않는다.** 상위 저장소에 원격 주소가 있더라도 그것이 이 프로젝트 전용 저장소라는 뜻은 아니다.
 
@@ -130,7 +131,7 @@ GitHub PR은 변경 토론, 코드 검토, 자동 checks를 merge 전에 모아�
 
 ## 6. `main` 보호 및 접근 권한
 
-`main`은 직접 push하지 않고 Pull Request로만 변경하는 것이 목표다. 이 프로젝트의 정책은 **팀장 `@jhc1000`의 승인 필수**이며, 다른 팀원의 승인만으로는 merge할 수 없어야 한다. 저장소에 `.github/CODEOWNERS`는 push되어 있지만, 보호 규칙은 아직 GitHub 플랜 제한으로 적용하지 못했으므로 현재는 GitHub가 이 정책을 강제하지 않는다.
+`main`은 직접 push할 수 없고 Pull Request를 통해서만 변경한다. 팀장 `@jhc1000`의 Code Owner 승인을 필수로 설정해 다른 팀원의 승인만으로는 merge할 수 없다. 이 규칙은 저장소 관리자에게도 적용된다.
 
 ### GitHub 설정
 
@@ -224,9 +225,9 @@ git commit -m "feat(control): add gait trajectory generator"
 git push -u origin feature/42-gait-trajectory
 ```
 
-GitHub에서 Issue를 연결한 PR을 열고, 팀장 `@jhc1000`의 Code Owner 승인을 받은 뒤 merge한다. 단, 저장소 보호 규칙을 실제로 활성화하기 전에는 이 승인이 설정으로 강제되지 않으므로 팀원 합의로 직접 push/merge를 제한한다. 각자 독립 clone/worktree를 사용하고 동일한 작업 디렉터리를 동시에 수정하지 않는다.
+GitHub에서 Issue를 연결한 PR을 열고, 팀장 `@jhc1000`의 Code Owner 승인을 받은 뒤 merge한다. 보호 규칙이 승인과 PR을 강제하므로 팀원은 `main`에 직접 push하거나 팀장 승인 없이 merge할 수 없다. 각자 독립 clone/worktree를 사용하고 동일한 작업 디렉터리를 동시에 수정하지 않는다.
 
-## 10. 공개 직전 체크리스트
+## 10. 저장소 운영 점검 체크리스트
 
 - [ ] `git rev-parse --show-toplevel`이 독립 프로젝트 경로를 가리킨다.
 - [ ] `git status`/staged diff에 상위 홈 파일, `.env`, token, SSH/AWS 설정이 없다.
@@ -235,9 +236,9 @@ GitHub에서 Issue를 연결한 PR을 열고, 팀장 `@jhc1000`의 Code Owner �
 - [ ] 루트 `LICENSE`를 결정했고 package metadata와 README를 맞췄다.
 - [ ] README의 setup/launch 명령이 현재 패키지와 일치한다.
 - [ ] Jazzy clean build 및 최소 테스트 결과를 재현했다.
-- [ ] GitHub Pro 개인 계정 또는 GitHub Team 조직에서 `main` 보호 규칙을 실제 활성화했다.
-- [ ] Code Owner 승인 필수, 관리자 적용/bypass 제한, force push/delete 금지를 켰다.
-- [ ] 팀원은 최소 Write 권한으로 초대하고, 팀장 계정은 CODEOWNERS에 등록했다.
+- [x] 공개 저장소 `dummy_wheelleg`의 기본 브랜치가 `main`이다.
+- [x] PR 필수, 팀장 Code Owner 승인, 관리자 우회 금지, force push/delete 금지를 적용했다.
+- [ ] 팀원은 필요한 경우 최소 Write 권한으로 초대한다. 팀장 계정은 CODEOWNERS에 등록되어 있다.
 - [ ] 대용량 GIF/모델/bag 배포 방식을 정했다.
 
 ## 참고 자료
