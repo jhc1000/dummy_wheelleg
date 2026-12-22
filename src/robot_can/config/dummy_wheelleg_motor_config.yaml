@@ -1,0 +1,38 @@
+# Dummy motor layout for wheelleg-only (dummy_wheelleg) testing.
+# Use with:
+#   ros2 launch robot_can dummy_can.launch.py
+
+robot_can_node:
+  ros__parameters:
+    robot_type: "wheelleg"
+    can_tx_topic: "/can/tx"
+    can_rx_topic: "/can/rx"
+    motor_state_topic: "/robot/motor_states"
+    command_service_name: "/robot_can/command"
+    can_node_command_service: "/can_node_command"
+    publish_rate_hz: 50.0
+
+dummy_motors:
+  wheelleg_joint:
+    motor_type: "wheelleg_joint"
+    motors:
+      - {motor_id: 0,  name: "wheelleg_q1"}
+      - {motor_id: 1,  name: "wheelleg_q2"}
+      - {motor_id: 2,  name: "wheelleg_q3"}
+      - {motor_id: 3,  name: "wheelleg_q4"}
+      - {motor_id: 4,  name: "wheelleg_q5"}
+      - {motor_id: 5,  name: "wheelleg_q6"}
+      - {motor_id: 6,  name: "wheelleg_q7"}
+      - {motor_id: 7,  name: "wheelleg_q8"}
+      - {motor_id: 8,  name: "wheelleg_q9"}
+      - {motor_id: 9,  name: "wheelleg_q10"}
+      - {motor_id: 10, name: "wheelleg_q11"}
+      - {motor_id: 11, name: "wheelleg_q12"}
+
+  wheel:
+    motor_type: "wheel"
+    motors:
+      - {motor_id: 0, name: "wheel_fl"}
+      - {motor_id: 1, name: "wheel_fr"}
+      - {motor_id: 2, name: "wheel_rl"}
+      - {motor_id: 3, name: "wheel_rr"}

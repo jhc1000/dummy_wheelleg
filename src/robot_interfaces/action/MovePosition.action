@@ -1,0 +1,17 @@
+# Goal: move ascender/robot base to target position
+float64 target_x
+float64 target_y
+float64 target_z
+float64 duration
+---
+bool success
+string message
+float64 elapsed_time
+float64 current_x
+float64 current_y
+float64 current_z
+---
+float64 remaining_x
+float64 remaining_y
+float64 remaining_z
+float64 progress

@@ -1,0 +1,16 @@
+# wheelleg-only profile (dummy_wheelleg / wheelleg bringup)
+robot_control_node:
+  ros__parameters:
+    can_command_service: /can_node_command
+    control_command_service: /robot/control_node_command
+    ascender_action_name: /ascender/move_position
+    wheelleg_action_name: /wheelleg/move_legs
+
+wheelleg_control_node:
+  ros__parameters:
+    joint_states_can_topic: /wheelleg/joint_states_can
+    joint_states_desired_topic: /wheelleg/joint_states_desired
+    joint_state_topic: /joint_states
+    command_service_name: /wheelleg/control_node_command
+    action_name: /wheelleg/move_legs
+    control_rate_hz: 50.0

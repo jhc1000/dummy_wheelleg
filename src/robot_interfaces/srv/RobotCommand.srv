@@ -1,0 +1,7 @@
+# Generic command service (calibration / activation / mode)
+string command
+string target
+bool enable
+---
+bool success
+string message

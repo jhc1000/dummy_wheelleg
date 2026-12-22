@@ -1,0 +1,49 @@
+controller_manager:
+  ros__parameters:
+    use_sim_time: true
+    update_rate: 100
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    leg_position_controller:
+      type: position_controllers/JointGroupPositionController
+
+    wheel_velocity_controller:
+      type: velocity_controllers/JointGroupVelocityController
+
+leg_position_controller:
+  ros__parameters:
+    use_sim_time: true
+    joints:
+      - LF_hr_joint
+      - LF_hp2_joint
+      - LF_k_joint
+      - RF_hr_joint
+      - RF_hp2_joint
+      - RF_k_joint
+      - LR_hr_joint
+      - LR_hp2_joint
+      - LR_k_joint
+      - RR_hr_joint
+      - RR_hp2_joint
+      - RR_k_joint
+    command_interfaces:
+      - position
+    state_interfaces:
+      - position
+      - velocity
+
+wheel_velocity_controller:
+  ros__parameters:
+    use_sim_time: true
+    joints:
+      - LF_w_joint
+      - RF_w_joint
+      - LR_w_joint
+      - RR_w_joint
+    command_interfaces:
+      - velocity
+    state_interfaces:
+      - position
+      - velocity

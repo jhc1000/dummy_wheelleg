@@ -1,0 +1,4 @@
+# Project-wide review must be approved by the team lead.
+* @jhc1000
+# Keep ownership of this rule itself with the repository owner.
+/.github/CODEOWNERS @jhc1000

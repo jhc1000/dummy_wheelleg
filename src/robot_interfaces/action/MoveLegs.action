@@ -1,0 +1,12 @@
+# Goal: move wheel-leg endpoints / pose
+string mode
+float64[] target_positions
+float64 duration
+---
+bool success
+string message
+float64 elapsed_time
+float64[] current_positions
+---
+float64[] remaining
+float64 progress
