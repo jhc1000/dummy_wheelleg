@@ -8,7 +8,8 @@
 ## 현재 상태와 공개 전 주의점
 
 - 실행 환경이 프로젝트의 `.git` 경로를 읽기 전용으로 마운트하므로 Git 메타데이터는 프로젝트의 `.git-data/`에 분리했다. `GIT_DIR`과 `GIT_WORK_TREE` 환경 변수를 사용해야 한다. 상위 `/home/chan` 저장소를 remote로 설정하거나 push하지 않는다.
-- 현재 `gh auth status`에서는 GitHub 계정 `jhc1000`의 저장 토큰이 유효하지 않아 원격 저장소 생성과 push는 아직 완료되지 않았다. 다시 인증한 뒤 `dummy_wheelleg` 비공개 저장소를 생성하고 `main`에 push한다.
+- GitHub 비공개 저장소 [`jhc1000/dummy_wheelleg`](https://github.com/jhc1000/dummy_wheelleg)를 생성했고, 로컬 첫 커밋을 `main`에 push했다. 팀장 계정은 `jhc1000`이다. 저장소는 private 상태다.
+- GitHub Settings에서 확인했을 때 현재 private 저장소의 rulesets는 GitHub Team 조직 계정으로 옮기기 전까지 적용되지 않는다고 표시됐다. 아직 `main` 보호 규칙은 활성화하지 않았다. 개인 계정 private 저장소에서 강제 보호를 쓰려면 GitHub Pro 이상의 기능이 필요하다. 다른 멤버는 아직 초대하지 않았다.
 - 현재 `build/`, `install/`, `log/`는 colcon 빌드 산출물이므로 버전 관리에 넣지 않는다.
 - 저장소 루트 README, `.gitignore`, Apache-2.0 `LICENSE`를 추가했다. ROS 패키지의 라이선스 메타데이터도 `Apache-2.0`으로 맞췄다. 이 실행 환경은 `.git`을 읽기 전용 마운트로 제공하므로 Git 메타데이터는 `.git-data/`에 따로 두었다. 제3자 자료의 별도 라이선스와 저작권 고지는 계속 확인·보존한다.
 - `docs/media/gazebo_demo_720.gif`는 약 28 MB다. GitHub 일반 Git 파일 제한보다 작지만, 반복 변경 시 Git 이력이 커진다. 공개 전에 GIF 최적화나 영상의 Release/별도 보관을 검토한다.
@@ -44,7 +45,7 @@ dummy_wheelleg_ws/
 
 ## 1. 독립 Git 저장소 준비 및 GitHub 게시
 
-상위 `/home/chan` Git 저장소와 프로젝트 이력을 분리한다. 현재 `/home/chan/dummy_wheelleg_ws`에서 프로젝트 전용 저장소를 초기화하고, 코드·문서를 stage해 범위를 검토한다. 저장소 생성 후 `git rev-parse --show-toplevel` 결과가 이 프로젝트 경로인지 확인한다.
+상위 `/home/chan` Git 저장소와 프로젝트 이력을 분리한다. 현재 `/home/chan/dummy_wheelleg_ws`에 전용 `.git-data/`를 두고, 코드와 문서를 담은 첫 커밋을 `main`으로 push했다. 이후 Git 명령은 아래 환경 변수를 지정한다.
 
 ```bash
 export GIT_DIR="$PWD/.git-data"
@@ -57,7 +58,7 @@ git diff --cached --stat
 
 일반적인 개발 환경에서 `.git` 경로를 사용할 수 있다면 새 복사본에서 `git init -b main`으로 시작하면 된다. 여기서는 실행 환경이 `.git`을 읽기 전용으로 마운트해 `.git-data/`를 사용한다. 다른 환경에서 계속 작업하려면 프로젝트 파일을 새 경로에 복사하고 `.git-data/`는 제외한 뒤, 새 경로에서 표준 `git init -b main`을 실행한다.
 
-확인 과정에서 상위 폴더, 빌드 산출물, 비밀값, 불필요한 대용량 파일이 포함되지 않았는지 검사한다. 인증한 GitHub 계정에서 Repository 생성 시 이름 `dummy_wheelleg`, Visibility `Private`, 기본 브랜치 `main`으로 만들고, README·LICENSE·gitignore 자동 생성은 선택하지 않는다(이미 로컬에 있으므로). 원격을 `https://github.com/jhc1000/dummy_wheelleg.git`으로 등록한 뒤 최초 push 전 `git ls-files`와 staged diff를 확인한다. 사용자명이 다르면 URL의 소유자 부분을 실제 계정명으로 바꾼다.
+초기 업로드 때 상위 폴더와 빌드 산출물이 제외된 것을 확인했다. GitHub에서 이름 `dummy_wheelleg`, visibility `Private`로 생성하고 `https://github.com/jhc1000/dummy_wheelleg.git`을 `origin`으로 연결했다. 첫 커밋 `b059dcf`를 `main`으로 push했다. 이후 작업은 이 브랜치 흐름으로 진행한다.
 
 **기존 상위 저장소를 프로젝트 저장소처럼 재사용하지 않는다.** 상위 저장소에 원격 주소가 있더라도 그것이 이 프로젝트 전용 저장소라는 뜻은 아니다.
 
@@ -129,7 +130,7 @@ GitHub PR은 변경 토론, 코드 검토, 자동 checks를 merge 전에 모아�
 
 ## 6. `main` 보호 및 접근 권한
 
-`main`은 직접 push하지 않고 Pull Request로만 변경한다. 이 프로젝트의 정책은 **팀장 `@jhc1000`의 승인 필수**이며, 다른 팀원의 승인만으로는 merge할 수 없게 설정한다. 팀원은 Issue별 작업 브랜치를 만들고, PR을 열어 팀장에게 리뷰를 요청한다.
+`main`은 직접 push하지 않고 Pull Request로만 변경하는 것이 목표다. 이 프로젝트의 정책은 **팀장 `@jhc1000`의 승인 필수**이며, 다른 팀원의 승인만으로는 merge할 수 없어야 한다. 저장소에 `.github/CODEOWNERS`는 push되어 있지만, 보호 규칙은 아직 GitHub 플랜 제한으로 적용하지 못했으므로 현재는 GitHub가 이 정책을 강제하지 않는다.
 
 ### GitHub 설정
 
@@ -145,7 +146,9 @@ GitHub PR은 변경 토론, 코드 검토, 자동 checks를 merge 전에 모아�
 3. PR author 본인의 승인은 승인으로 셈하지 않는다. 다른 팀원이 만든 PR에 팀장이 Code Owner로 승인하는 흐름을 사용한다. 팀장이 직접 작성한 PR은 본인이 승인할 수 없으므로, 예외가 필요하면 팀 정책에 따라 별도 승인자를 추가해야 한다.
 4. `Settings → Collaborators`에서 팀원에게 필요한 최소 권한만 준다. 개인 계정 소유 저장소에서는 팀 단위 권한 관리 대신 각 collaborator를 초대한다. 일반 개발자는 Write, 저장소 관리 담당자만 Admin으로 둔다.
 
-비공개 저장소에서 보호 브랜치와 Code Owners는 GitHub Pro, Team, Enterprise 플랜이 필요하다. GitHub Free 개인 계정의 비공개 저장소에서는 해당 강제 보호 기능을 사용할 수 없으므로, 설정 메뉴에 기능이 없으면 플랜 조건부터 확인한다. 보호 브랜치 규칙은 기본적으로 관리자에게 적용되지 않을 수 있으므로 관리자 적용도 별도로 켠다. [GitHub 보호 브랜치 및 플랜 조건](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches), [Code Owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners)
+현재 저장소의 Rulesets 생성 화면은 “이 비공개 저장소에서는 GitHub Team 조직 계정으로 옮기기 전까지 ruleset이 적용되지 않는다”고 표시했다. GitHub 문서상 개인 비공개 저장소의 보호 브랜치와 Code Owners 강제는 GitHub Pro 이상이 필요하다. 따라서 개인 계정을 유지하려면 Pro 플랜을 확인한 뒤 `Settings → Branches → Add classic branch protection rule`을 사용하고, rulesets를 쓰려면 Team 조직 계정으로 이전한 뒤 활성화한다. 플랜을 바꾸거나 저장소를 이전하지 않는 한 현재는 승인 정책이 강제되지 않는다.
+
+규칙을 사용할 수 있게 되면 `main` 규칙을 만들고 PR 필수, 승인 1개, Code Owner 승인 필수, 새 커밋에서 이전 승인 해제, 대화 해결 필수, force push와 삭제 금지를 켠다. 관리자도 반드시 따르게 하려면 classic rule에서 관리자 적용(enforce administrators)을 켜거나 ruleset bypass 목록을 비워둔다. Code Owner 승인 요구는 PR에서 해당 파일 소유자가 승인하도록 요구하므로, `* @jhc1000`으로 지정하면 일반 팀원의 승인만으로 통과할 수 없다. `CODEOWNERS` 자체의 소유권도 별도 지정한다. [GitHub 보호 브랜치 및 플랜 조건](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches), [GitHub 플랜](https://docs.github.com/en/get-started/learning-about-github/githubs-plans) [GitHub 보호 브랜치 및 플랜 조건](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches), [Code Owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners)
 
 ### 연습 예시: Issue → 브랜치 → PR
 
@@ -221,7 +224,7 @@ git commit -m "feat(control): add gait trajectory generator"
 git push -u origin feature/42-gait-trajectory
 ```
 
-GitHub에서 Issue를 연결한 PR을 열고, 팀원 리뷰와 필수 checks가 끝나면 merge한다. 각자 독립 clone/worktree를 사용하고 동일한 작업 디렉터리를 동시에 수정하지 않는다.
+GitHub에서 Issue를 연결한 PR을 열고, 팀장 `@jhc1000`의 Code Owner 승인을 받은 뒤 merge한다. 단, 저장소 보호 규칙을 실제로 활성화하기 전에는 이 승인이 설정으로 강제되지 않으므로 팀원 합의로 직접 push/merge를 제한한다. 각자 독립 clone/worktree를 사용하고 동일한 작업 디렉터리를 동시에 수정하지 않는다.
 
 ## 10. 공개 직전 체크리스트
 
@@ -232,8 +235,9 @@ GitHub에서 Issue를 연결한 PR을 열고, 팀원 리뷰와 필수 checks가 
 - [ ] 루트 `LICENSE`를 결정했고 package metadata와 README를 맞췄다.
 - [ ] README의 setup/launch 명령이 현재 패키지와 일치한다.
 - [ ] Jazzy clean build 및 최소 테스트 결과를 재현했다.
-- [ ] `main` 보호에서 팀장 Code Owner 승인 필수, 관리자 적용, force push/delete 금지를 켰다.
-- [ ] 팀원은 최소 Write 권한으로 초대했고, 팀장 계정은 CODEOWNERS에 등록했다.
+- [ ] GitHub Pro 개인 계정 또는 GitHub Team 조직에서 `main` 보호 규칙을 실제 활성화했다.
+- [ ] Code Owner 승인 필수, 관리자 적용/bypass 제한, force push/delete 금지를 켰다.
+- [ ] 팀원은 최소 Write 권한으로 초대하고, 팀장 계정은 CODEOWNERS에 등록했다.
 - [ ] 대용량 GIF/모델/bag 배포 방식을 정했다.
 
 ## 참고 자료
