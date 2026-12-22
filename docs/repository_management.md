@@ -115,7 +115,25 @@ README 명령은 실제 패키지의 entry point와 launch 파일 이름에 맞�
 - 짧은 작업 브랜치: `feature/<issue>-<summary>`, `fix/<issue>-<summary>`, `docs/<issue>-<summary>`.
 - Issue 한 개의 목표를 한 브랜치에서 다룬다. 관련 없는 기능이나 정리를 한 PR에 섞지 않는다.
 - PR 전 본인 브랜치에서 `main` 변경을 반영하고, 충돌은 feature branch에서 해결한다.
-- PR이 merge되면 작업 브랜치를 삭제한다. 삭제 전 `git branch --merged main`으로 `main`에 반영됐는지 확인하고, 로컬은 `git branch -d <branch>`, 원격은 `git push origin --delete <branch>`로 정리한다. unmerged 브랜치는 `-d`가 삭제를 거부하므로 강제 삭제하지 말고 먼저 PR 상태를 확인한다. 자세한 예시는 [팀원 가이드](team_member_guide.md)를 참고한다.
+- PR이 merge된 뒤 원격 작업 브랜치를 정리하는 일은 관리자만 수행한다. 팀원용 작업 방법은 [팀원 가이드](team_member_guide.md), 관리자용 삭제 절차는 아래를 참고한다.
+
+### 원격 작업 브랜치 삭제 (관리자 전용)
+
+삭제 전에 `git branch --merged main`으로 대상 브랜치가 `main`에 merge됐는지 확인한다. `docs/update-management-guide`는 이미 `main`에 반영되어 삭제할 수 있다. 이 환경의 checkout에서는 먼저 Git 메타데이터 위치를 지정한다. 일반 clone을 쓰는 관리자는 `export` 두 줄을 생략한다.
+
+```bash
+export GIT_DIR="$PWD/.git-data"
+export GIT_WORK_TREE="$PWD"
+
+git switch main
+git pull --ff-only origin main
+git branch --merged main
+git branch -d docs/update-management-guide
+git push origin --delete docs/update-management-guide
+git fetch --prune
+```
+
+`git branch -d`는 merge되지 않은 로컬 브랜치 삭제를 거부한다. 이 검사를 우회하는 `-D`는 사용하지 않는다. 로컬 브랜치와 GitHub 원격 브랜치는 별도로 삭제한다.
 
 ### Issues와 Project board
 
