@@ -154,6 +154,8 @@ GitHub PR은 변경 토론, 코드 검토, 자동 checks를 merge 전에 모아�
 
 ### 연습 예시: Issue → 브랜치 → PR
 
+아래 흐름과 복사해 쓸 수 있는 메시지 본문은 [팀원 저장소 관리 가이드](team_member_guide.md)에 자세히 정리했다. 요약하면 Issue에 목표와 완료 조건을 기록하고 `feature/42-gait-trajectory` 브랜치에서 구현·검증한 다음, `main`을 대상으로 PR을 연다. 팀원은 팀장 `@jhc1000`의 Code Owner 승인을 받은 뒤 merge한다. 팀장은 관리자 권한으로 승인 규칙을 우회할 수 있지만, 팀원은 우회할 수 없다.
+
 ## 7. ROS 2 CI와 검증 기준
 
 첫 CI는 ROS 2 Jazzy/Ubuntu 기준으로 다음 순서를 자동 실행한다.
@@ -180,8 +182,13 @@ ROS 2의 [colcon 튜토리얼](https://docs.ros.org/en/rolling/Tutorials/Beginne
 ## 9. 팀원의 일상 작업 흐름
 
 ```bash
+# 처음 한 번만 clone
+git clone https://github.com/jhc1000/dummy_wheelleg.git
+cd dummy_wheelleg
+
+# Issue #42 작업 시작
 git switch main
-git pull --ff-only
+git pull --ff-only origin main
 git switch -c feature/42-gait-trajectory
 
 # 변경 및 검증
@@ -198,7 +205,7 @@ git commit -m "feat(control): add gait trajectory generator"
 git push -u origin feature/42-gait-trajectory
 ```
 
-팀원은 Issue를 연결한 PR을 열고, 팀장 `@jhc1000`의 Code Owner 승인을 받은 뒤 merge한다. 팀장은 관리자 우회로 본인의 변경을 승인 없이 반영할 수 있다. 각자 독립 clone/worktree를 사용하고 동일한 작업 디렉터리를 동시에 수정하지 않는다.
+GitHub에서 `feature/42-gait-trajectory`를 `main`으로 보내는 PR을 열고 본문에 `Closes #42`를 적는다. 팀장은 Code Owner로 변경을 검토하고 승인한다. 새 커밋은 이전 승인을 무효화하므로 다시 승인을 받아야 한다. 팀원은 승인과 PR 대화 해결 후 merge할 수 있다. 각 팀원은 독립 clone/worktree를 사용하고 동일한 작업 디렉터리를 동시에 수정하지 않는다. 자세한 절차는 [팀원 가이드](team_member_guide.md)를 따른다.
 
 ## 10. 저장소 운영 점검 체크리스트
 
