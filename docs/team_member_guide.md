@@ -8,7 +8,7 @@
 - 일반 팀원은 `Write`만 사용한다. `Admin` 권한은 저장소 관리자인 팀장 `@jhc1000`에게만 둔다.
 - `main`에 직접 push하지 않는다. 변경은 Issue별 브랜치에서 작업해 PR로 제출한다.
 - 각 팀원은 GitHub 사용자 이름과 같은 개인 통합 브랜치(예: `chan-dev`)를 만들고, 작업 결과를 먼저 그 브랜치에 모은다. `main`은 공개 기준 코드로 유지하며 팀원 작업 브랜치의 PR 대상으로 직접 사용하지 않는다.
-- 팀원의 PR에는 팀장 `@jhc1000`의 Code Owner 승인이 필요하다. 승인 없이 merge할 수 없다.
+- 개인 브랜치 대상으로 여는 중간 PR은 `main` 보호 규칙 적용 대상이 아니다. `main` 대상 최종 PR은 팀장 `@jhc1000`의 Code Owner 승인을 받아야 한다.
 - 팀장은 관리자 권한으로 승인 규칙을 우회할 수 있다. 이 예외는 팀원에게 적용되지 않는다. Force push와 `main` 삭제는 관리자도 할 수 없다.
 - `.env`, 토큰, 비밀번호, 개인 SSH/AWS 자격증명, 개인 rosbag은 커밋하지 않는다.
 
@@ -131,14 +131,19 @@ GitHub에서 **Pull requests → New pull request**를 선택하고 다음처럼
 
 ## 8. 리뷰 반영과 merge
 
-1. 팀장이 Code Owner로 코드를 검토한다. 팀원 승인은 팀장 승인을 대신하지 못한다.
-2. `Request changes`를 받으면 같은 브랜치에서 수정하고 새 commit을 push한다.
-3. 새 commit이 올라오면 기존 승인이 해제되므로 팀장에게 다시 리뷰를 요청한다.
-4. 리뷰 대화를 해결하고 개인 브랜치 대상 PR을 merge한다. Issue가 끝날 때까지 이 과정을 반복할 수 있다.
-5. Issue 작업이 완료되고 개인 브랜치를 `main`에 반영할 준비가 되면, 개인 브랜치를 `main`으로 보내는 별도의 최종 PR을 연다. 변경된 모든 Issue를 본문에 적고 적절한 경우 각 Issue의 `Closes #번호`를 포함한다. 이 PR에는 팀장 `@jhc1000`의 Code Owner 승인이 필요하다.
-6. 팀원은 보호된 `main`에 직접 push하거나 관리자 예외를 사용할 수 없다.
+GitHub 웹사이트에서 PR을 승인하는 순서:
 
-팀장이 작성한 PR은 작성자 본인의 승인이 승인으로 인정되지 않는다. 이 저장소에서는 팀장이 관리자 권한으로 승인 규칙을 우회할 수 있다. Force push와 `main` 삭제는 팀장에게도 허용되지 않는다.
+1. 저장소의 **Pull requests** 탭에서 검토할 PR을 연다.
+2. **Files changed**를 눌러 변경 파일과 diff를 검토한다. 필요한 줄에 댓글을 남길 수 있다.
+3. **Review changes**를 누르고 요약 의견을 작성한다.
+4. 승인할 때는 **Approve**를 선택하고 **Submit review**를 누른다. 수정이 필요하면 **Request changes**, 의견만 남길 때는 **Comment**를 선택한다.
+5. `main` 대상 최종 PR은 팀장 `@jhc1000`이 Code Owner로 승인해야 한다. 새 커밋이 올라오면 기존 승인이 취소될 수 있으므로 변경 사항을 다시 검토한다.
+
+개인 브랜치 대상 중간 PR은 GitHub의 `main` 보호 규칙에 의해 승인 요구가 강제되지는 않는다. 팀 내 합의에 따라 검토를 받은 다음 개인 브랜치에 merge한다. Issue 작업이 끝나면 개인 브랜치에서 `main`으로 별도의 최종 PR을 열고, 변경한 Issue와 검증 결과를 적는다. Issue를 닫는 `Closes #번호`는 이 최종 PR에 쓴다.
+
+팀원은 보호된 `main`에 직접 push하거나 관리자 예외를 사용할 수 없다. PR 작성자는 자기 PR을 승인할 수 없다. 팀장이 작성한 PR은 다른 팀원이 대신 승인해도 지정된 Code Owner 승인 조건을 충족하지 않으므로, 팀장은 관리자 우회 절차를 사용한다. GitHub 화면과 리뷰 절차는 [PR 리뷰 공식 안내](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/reviewing-proposed-changes-in-a-pull-request)를 참고한다.
+
+관리자 우회는 승인 리뷰를 대신하지 않으며, `main` 보호 규칙의 요구사항을 건너뛰어 merge한다. Force push와 `main` 삭제는 팀장에게도 허용되지 않는다.
 
 ## 9. 최신 `main` 반영과 작업 마무리
 

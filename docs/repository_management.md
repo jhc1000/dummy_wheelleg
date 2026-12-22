@@ -168,6 +168,18 @@ GitHub PR은 변경 토론, 코드 검토, 자동 checks를 merge 전에 모아�
 4. “Rules applied to everyone including administrators”에서 Allow force pushes와 Allow deletions를 끄면 팀장도 force push하거나 `main`을 삭제할 수 없다.
 5. PR author 본인의 승인은 승인으로 계산되지 않는다. 팀원이 만든 PR은 팀장이 Code Owner로 승인하고, 팀장 본인 변경은 관리자 우회로 반영할 수 있다.
 
+### GitHub 웹사이트에서 PR 검토·승인·merge
+
+**팀원이 작성한 PR 승인:** 팀장 `@jhc1000`은 **Pull requests**에서 PR을 열고 **Files changed**에서 diff를 검토한다. **Review changes**를 누르고 의견을 남긴 뒤 **Approve**를 선택하고 **Submit review**를 누른다. 수정이 필요하면 **Request changes**를 선택한다. 승인 후 대화가 모두 해결됐고 필수 검사가 통과했는지 확인한 다음 **Merge pull request**로 merge한다. GitHub의 화면별 절차는 [PR 리뷰 공식 안내](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/reviewing-proposed-changes-in-a-pull-request)를 참고한다.
+
+**관리자가 본인 PR을 반영하는 경우:** 작성자는 자기 PR을 승인할 수 없다. 팀장 계정으로 로그인했더라도 본인 리뷰는 승인으로 계산되지 않는다. 이 저장소에서는 `main` 보호 규칙의 관리자 우회가 허용되어 있으므로 다음처럼 진행한다.
+
+1. `main`을 대상으로 열린 PR에서 **Files changed**를 검토하고 변경 내용과 가능한 검사를 확인한다.
+2. merge 영역에서 **Merge without waiting for requirements to be met (bypass rules)**를 선택한다.
+3. 보호 규칙 우회 확인 내용을 읽고, 의도한 변경이 맞을 때만 merge 확인을 완료한다.
+
+이 선택은 승인 요구와 같은 `main` 보호 규칙을 건너뛰어 merge한다. 승인 리뷰를 생성하지 않으며 팀원 권한에는 표시되거나 허용되지 않는다. 관리자도 일반 팀원 PR에서는 먼저 Code Owner 승인을 받는 절차를 따른다. 필요한 경우에만 예외적으로 사용한다. 최근 예시로 PR #2는 관리자 우회로 merge됐고, GitHub에서 merge commit `7e6f86f`를 확인했다. [GitHub 관리자 우회 설명](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)을 참고한다.
+
 공개 저장소에서는 GitHub Free에서도 classic branch protection을 사용할 수 있다. 보호 브랜치는 PR과 Code Owner 리뷰 요구를 강제할 수 있으며, 관리자에게는 기본적으로 우회 권한이 적용될 수 있다. 자세한 내용은 [GitHub 보호 브랜치](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)와 [Code Owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners)를 참고한다.
 
 `Settings → Collaborators`에서 팀원 계정을 초대하고 `Write` 권한을 부여한다. Admin은 팀장 `@jhc1000`에게만 유지해야 팀장 우회 예외가 다른 팀원에게 확대되지 않는다.
