@@ -154,3 +154,26 @@ git push origin --delete feature/42-gait-trajectory
 ```
 
 실행 명령, 패키지별 launch와 알려진 제한은 [실행 가이드](exec.md), 팀의 저장소 정책과 branch protection은 [저장소 관리 가이드](repository_management.md)를 참고한다.
+
+
+## 10. `docs/update-management-guide` 브랜치 삭제 예시
+
+`docs/update-management-guide`의 변경은 현재 `main`에 merge되어 있으므로 이 브랜치는 삭제해도 된다. 삭제 전에 현재 브랜치가 `main`인지 확인하고, `git branch --merged main` 결과에 삭제할 브랜치가 포함되는지 확인한다. 일반 clone에서는 다음 명령을 실행한다.
+
+```bash
+git switch main
+git pull --ff-only origin main
+git branch --merged main
+git branch -d docs/update-management-guide
+git push origin --delete docs/update-management-guide
+git fetch --prune
+```
+
+`git branch -d`는 아직 merge되지 않은 로컬 브랜치 삭제를 막아준다. 목록에 브랜치가 없거나 `-d`가 거부하면 `-D`로 강제 삭제하지 말고 merge 여부와 현재 브랜치를 다시 확인한다. 로컬 브랜치 삭제와 GitHub 원격 브랜치 삭제는 별도 작업이다.
+
+이 실행 환경의 `/home/chan/dummy_wheelleg_ws`는 Git 메타데이터를 `.git-data/`에 따로 보관한다. 여기서 직접 삭제 명령을 실행할 때는 먼저 아래 변수를 지정해야 한다. 일반적인 팀원 clone에서는 필요 없다.
+
+```bash
+export GIT_DIR="$PWD/.git-data"
+export GIT_WORK_TREE="$PWD"
+```

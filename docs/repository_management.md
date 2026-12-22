@@ -115,7 +115,7 @@ README 명령은 실제 패키지의 entry point와 launch 파일 이름에 맞�
 - 짧은 작업 브랜치: `feature/<issue>-<summary>`, `fix/<issue>-<summary>`, `docs/<issue>-<summary>`.
 - Issue 한 개의 목표를 한 브랜치에서 다룬다. 관련 없는 기능이나 정리를 한 PR에 섞지 않는다.
 - PR 전 본인 브랜치에서 `main` 변경을 반영하고, 충돌은 feature branch에서 해결한다.
-- PR이 merge되면 작업 브랜치를 삭제한다.
+- PR이 merge되면 작업 브랜치를 삭제한다. 삭제 전 `git branch --merged main`으로 `main`에 반영됐는지 확인하고, 로컬은 `git branch -d <branch>`, 원격은 `git push origin --delete <branch>`로 정리한다. unmerged 브랜치는 `-d`가 삭제를 거부하므로 강제 삭제하지 말고 먼저 PR 상태를 확인한다. 자세한 예시는 [팀원 가이드](team_member_guide.md)를 참고한다.
 
 ### Issues와 Project board
 
