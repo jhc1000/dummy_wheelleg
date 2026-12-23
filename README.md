@@ -119,6 +119,8 @@ ros2 launch robot_ui robot_monitoring.launch.py
 
 팀 작업은 Issue에서 목표와 완료 조건을 정하고, 작업별 feature/fix/docs 브랜치에서 진행한 뒤 PR 리뷰와 CI 검증을 통과해 `main`에 병합하는 방식으로 관리합니다. 저장소 초기화, 브랜치 규칙, PR/CI, 공개 전 LICENSE 및 파일 정리 절차는 [repository management 가이드](docs/repository_management.md)를 참고하세요.
 
+팀원의 저장소 관리 규칙은 [team member 가이드](docs/team_member_guide.md)를 참고하세요.
+
 포트폴리오 확장 방향은 [progress 계획서](docs/progress.md)에 정리되어 있습니다. 계획에 적힌 기능은 구현 완료 상태와 구분합니다.
 
 ## 라이선스
