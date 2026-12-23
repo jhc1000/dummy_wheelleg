@@ -4,7 +4,7 @@
   <name>robot_control</name>
   <version>0.0.1</version>
   <description>Robot control package (legacy + doc2 control skeleton)</description>
-  <maintainer email="jh108090@naver.com">kjh</maintainer>
+  <maintainer email="wngudcks100@gmail.com">chan</maintainer>
   <license>Apache-2.0</license>
 
   <test_depend>ament_copyright</test_depend>

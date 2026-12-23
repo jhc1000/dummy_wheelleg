@@ -4,7 +4,7 @@
   <name>robot_interfaces</name>
   <version>0.0.0</version>
   <description>TODO: Package description</description>
-  <maintainer email="mycm1302@hanyang.ac.kr">oem</maintainer>
+  <maintainer email="wngudcks100@gmail.com">chan</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

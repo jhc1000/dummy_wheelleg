@@ -4,7 +4,7 @@
   <name>robot_description</name>
   <version>0.0.0</version>
   <description>TODO: Package description</description>
-  <maintainer email="jh108090@naver.com">kjh</maintainer>
+  <maintainer email="wngudcks100@gmail.com">chan</maintainer>
   <license>Apache-2.0</license>
 
   <test_depend>ament_copyright</test_depend>
