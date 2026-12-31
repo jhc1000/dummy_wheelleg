@@ -32,9 +32,9 @@ from robot_interfaces.msg import MotorStateArray
 from robot_interfaces.srv import RobotCommand
 from robot_interfaces.action import MovePosition, MoveLegs
 
-from .wheelleg_pose_sequences import WheellegPoseSequences
-from .wheelleg_kinematics import WheellegKinematics
-from .wheelleg_feedback import WheellegFeedbackHealth
+from .WheellegController.wheelleg_pose_sequences import WheellegPoseSequences
+from .WheellegController.wheelleg_kinematics import WheellegKinematics
+from .WheellegController.wheelleg_feedback import WheellegFeedbackHealth
 
 
 class RobotControlNode(Node, WheellegPoseSequences):

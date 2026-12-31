@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from robot_control.wheelleg_kinematics import WheellegKinematics
+from robot_control.WheellegController.wheelleg_kinematics import WheellegKinematics
 
 
 URDF = Path(__file__).resolve().parents[2] / 'robot_description/urdf/dummy_wheelleg.urdf'

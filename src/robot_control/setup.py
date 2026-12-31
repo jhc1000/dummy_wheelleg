@@ -15,7 +15,7 @@ setup(
         (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
         (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
     ],
-    package_data={package_name: ['WheellegController/poses.yaml']},
+    package_data={package_name + '.WheellegController': ['poses.yaml']},
     include_package_data=True,
     install_requires=['setuptools'],
     zip_safe=True,

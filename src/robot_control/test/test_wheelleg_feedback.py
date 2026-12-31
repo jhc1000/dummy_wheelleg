@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from robot_control.wheelleg_feedback import WheellegFeedbackHealth
+from robot_control.WheellegController.wheelleg_feedback import WheellegFeedbackHealth
 
 
 def motor(name='wheelleg_q1', online=True, error=0, sec=10):

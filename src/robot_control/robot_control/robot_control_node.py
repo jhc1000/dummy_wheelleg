@@ -32,8 +32,8 @@ from robot_interfaces.srv import RobotCommand
 from robot_interfaces.action import MovePosition, MoveLegs
 from rcl_interfaces.msg import SetParametersResult
 
-from .wheelleg_pose_sequences import WheellegPoseSequences
-from .wheelleg_kinematics import WheellegKinematics
+from .WheellegController.wheelleg_pose_sequences import WheellegPoseSequences
+from .WheellegController.wheelleg_kinematics import WheellegKinematics
 
 
 class RobotControlNode(Node, WheellegPoseSequences):

@@ -36,8 +36,8 @@ from robot_interfaces.srv import RobotCommand
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 
-from .wheelleg_pose_sequences import WheellegPoseSequences
-from .wheelleg_kinematics import WheellegKinematics
+from .WheellegController.wheelleg_pose_sequences import WheellegPoseSequences
+from .WheellegController.wheelleg_kinematics import WheellegKinematics
 
 
 class WheellegControlNode(Node, WheellegPoseSequences):

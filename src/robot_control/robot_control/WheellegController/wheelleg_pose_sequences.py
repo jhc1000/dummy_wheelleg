@@ -9,7 +9,7 @@ class WheellegPoseSequences:
     def _load_pose_sequences(self) -> dict[str, list[list[float]]]:
         """legacy WheellegController/poses.yaml을 읽어 모드별 포즈 시퀀스를 만든다."""
         candidates = [
-            os.path.join(os.path.dirname(__file__), 'WheellegController', 'poses.yaml'),
+            os.path.join(os.path.dirname(__file__), 'poses.yaml'),
         ]
         # symlink/개발환경 fallback (src/build 경로 차이 대응)
         data = {}
