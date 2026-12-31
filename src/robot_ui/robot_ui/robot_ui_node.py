@@ -22,8 +22,14 @@ import sys
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.node import Node
+from rclpy.parameter import Parameter
+from lifecycle_msgs.srv import ChangeState
+from lifecycle_msgs.msg import Transition
+from rcl_interfaces.msg import Log
+from rcl_interfaces.srv import SetParameters
 
 from geometry_msgs.msg import PoseStamped
+from std_msgs.msg import String
 from robot_interfaces.action import MoveLegs, MovePosition
 from robot_interfaces.srv import RobotCommand
 
@@ -37,6 +43,13 @@ class RobotUiNode(Node):
         # ------------------------------------------------------------------
         # Parameters
         # ------------------------------------------------------------------
+        # 기본 미리보기에서는 외부 노드에 명령을 보내지 않는다.
+        self.declare_parameter('ui_preview', False)
+        self.declare_parameter('can_change_state_service', '/robot_can_node/change_state')
+        self.declare_parameter('wheelleg_change_state_service', '/wheelleg_control_node/change_state')
+        self.declare_parameter('wheelleg_parameter_service', '/wheelleg_control_node/set_parameters')
+        self.declare_parameter('sequence_parameter_service', '/robot_control_node/set_parameters')
+        self._ui_preview = bool(self.get_parameter('ui_preview').value)
         self.declare_parameter('can_command_service', '/can_node_command')
         self.declare_parameter('control_command_service', '/robot/control_node_command')
         self.declare_parameter('ascender_command_service', '/ascender/control_node_command')
@@ -85,8 +98,19 @@ class RobotUiNode(Node):
             self, MovePosition, self.get_parameter('ascender_action_name').value)
         self._wheelleg_client = ActionClient(
             self, MoveLegs, self.get_parameter('wheelleg_action_name').value)
+        self._wheelleg_command_pub = self.create_publisher(String, 'ui/robot_command', 10)
         self._goal_handles: dict[str, object] = {}
         self.log_listener = None  # UI 창이 등록하는 로그 콜백
+        self.ros_log_listener = None
+        self._ui_clients = {
+            'can': self.create_client(ChangeState, self.get_parameter('can_change_state_service').value),
+            'wheelleg': self.create_client(ChangeState, self.get_parameter('wheelleg_change_state_service').value),
+        }
+        self._ui_param_clients = {
+            'wheel_speed': self.create_client(SetParameters, self.get_parameter('wheelleg_parameter_service').value),
+            'sequence_duration': self.create_client(SetParameters, self.get_parameter('sequence_parameter_service').value),
+        }
+        self.create_subscription(Log, '/rosout', self._on_rosout, 50)
 
         # UI 방향키가 "현재 위치 기준 delta"를 보낼 수 있도록 pose 캐시
         self._ascender_position = [0.0, 0.0, 0.0]
@@ -141,6 +165,61 @@ class RobotUiNode(Node):
     def _on_ascender_pose(self, msg: PoseStamped) -> None:
         p = msg.pose.position
         self._ascender_position = [float(p.x), float(p.y), float(p.z)]
+
+    def _on_rosout(self, msg: Log) -> None:
+        if self.ros_log_listener is not None and msg.name != self.get_name():
+            self.ros_log_listener(msg)
+
+    def _ui_request(self, client, request, label, callback) -> None:
+        """UI 요청 결과를 Qt 이벤트 루프에서 처리한다."""
+        if self._ui_preview:
+            callback(True, '미리보기 요청')
+            return
+        if not client.service_is_ready():
+            callback(False, f'{label} 서비스 준비 안 됨')
+            return
+        try:
+            future = client.call_async(request)
+        except Exception as exc:  # noqa: BLE001
+            callback(False, str(exc))
+            return
+
+        def completed(f):
+            try:
+                response = f.result()
+                if isinstance(response, ChangeState.Response):
+                    callback(bool(response.success), label)
+                elif isinstance(response, SetParameters.Response):
+                    result = response.results[0] if response.results else None
+                    callback(bool(result and result.successful),
+                             result.reason if result and not result.successful else label)
+                else:
+                    callback(bool(response.success), response.message)
+            except Exception as exc:  # noqa: BLE001
+                callback(False, str(exc))
+
+        future.add_done_callback(completed)
+
+    def request_activation(self, target: str, enable: bool, callback) -> None:
+        request = ChangeState.Request()
+        request.transition.id = Transition.TRANSITION_ACTIVATE if enable else Transition.TRANSITION_DEACTIVATE
+        self._ui_request(self._ui_clients[target], request, f'{target} activation', callback)
+
+    def request_calibration(self, target: str, callback) -> None:
+        request = RobotCommand.Request()
+        request.command, request.target, request.enable = 'calibration', target, True
+        self._ui_request(self._can_cmd_client, request, f'calibration {target}', callback)
+
+    def request_wheelleg_mode(self, command: str, callback) -> None:
+        # 자세·방향·STOP은 시퀀스를 소유한 상위 노드로 전달한다.
+        request = RobotCommand.Request()
+        request.command, request.target, request.enable = command, 'wheelleg', True
+        self._ui_request(self._control_cmd_client, request, command, callback)
+
+    def request_ui_parameter(self, name: str, value: float, callback) -> None:
+        request = SetParameters.Request()
+        request.parameters = [Parameter(name, value=float(value)).to_parameter_msg()]
+        self._ui_request(self._ui_param_clients[name], request, f'{name}={value:g}', callback)
 
     # ------------------------------------------------------------------
     # Service helpers (UI -> nodes)
@@ -218,23 +297,13 @@ class RobotUiNode(Node):
 
     def send_wheelleg_command(self, mode: str, duration: float = 2.0,
                               target_positions: list[float] | None = None) -> bool:
-        """MoveLegs goal 전송 (target_positions 없으면 현재 자세 유지 모드)."""
-        if not self._wheelleg_client.server_is_ready():
-            self._report('wheelleg action server not ready', 'warn')
-            return False
-        goal = MoveLegs.Goal()
-        goal.mode = str(mode)
-        goal.target_positions = [float(v) for v in (target_positions or [])]
-        # stand/land/horizontal/vertical은 poses.yaml의 여러 pose를 순차 재생하므로 기본 duration을 더 길게 둠
-        if not goal.target_positions and goal.mode in ('stand', 'land', 'default', 'posture1', 'posture2', 'horizontal', 'vertical', 'ascending'):
-            duration = max(float(duration), 6.0)
-        goal.duration = max(float(duration), 0.1)
-
-        future = self._wheelleg_client.send_goal_async(
-            goal, feedback_callback=self._on_wheelleg_feedback)
-        future.add_done_callback(
-            lambda f: self._on_goal_response(f, 'wheelleg', self._wheelleg_client))
-        self.get_logger().info(f'send wheelleg goal mode={goal.mode} duration={goal.duration:.2f}')
+        """기존 move_legs UI 명령으로 RobotControl에 이동을 요청한다."""
+        values = ['move_legs', str(mode), str(max(float(duration), 0.1))]
+        values.extend(str(float(v)) for v in (target_positions or []))
+        msg = String()
+        msg.data = ' '.join(values)
+        self._wheelleg_command_pub.publish(msg)
+        self.get_logger().info(f'request wheelleg mode={mode} duration={duration:.2f}')
         return True
 
     def _on_goal_response(self, future, name: str, client: ActionClient) -> None:
@@ -275,12 +344,8 @@ class RobotUiNode(Node):
             f'[wheelleg] progress={f.progress:.2f}', throttle_duration_sec=0.5)
 
     def stop_wheelleg(self) -> bool:
-        """'stop' goal로 실행 중인 wheelleg 모션을 선점해 정지시킨다.
-
-        robot_control_node가 보낸 모드 goal은 UI에 handle이 없어 cancel할 수 없으므로
-        cancel 대신 선점을 사용한다. (wheelleg_control_node의 preemption 필요)
-        """
-        return self.send_wheelleg_command('stop', 0.1)
+        """STOP은 RobotControl의 우선 정지 경로로 전달한다."""
+        return self.send_control_command('stop', 'wheelleg', True)
 
     def cancel_goals(self) -> None:
         """정지 버튼: 활성 액션을 취소하고 control 노드에도 stop을 알린다."""
@@ -291,7 +356,7 @@ class RobotUiNode(Node):
             except Exception as exc:  # noqa: BLE001
                 self.get_logger().warn(f'[{name}] cancel failed: {exc}')
         self.send_subsystem_command('ascender', 'stop', True)
-        self.send_subsystem_command('wheelleg', 'stop', True)
+        self.stop_wheelleg()
 
 
 def main(args=None) -> None:

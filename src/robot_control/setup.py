@@ -27,6 +27,8 @@ setup(
     entry_points={'console_scripts': [
         'robot_control_node = robot_control.robot_control_node:main',
         'wheelleg_control_node = robot_control.wheelleg_control_node:main',
+        'robot_control_node_can = robot_control.robot_control_node_can:main',
+        'wheelleg_control_node_can = robot_control.wheelleg_control_node_can:main',
         'gazebo_bridge_node = robot_control.gazebo_bridge_node:main',
     ]},
 )

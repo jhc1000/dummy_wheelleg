@@ -3,7 +3,7 @@
 Role (doc1 #2, doc2 #4):
 - Manages wheel-leg motion commands (16 leg joints + optionally wheels, per your design).
 - Receives MoveLegs action goals from robot_control_node.
-- Subscribes to motor states from robot_can_node and estimates leg endpoint positions.
+- Publishes desired leg positions from the target joint values.
 - Computes next joint targets (IK/trajectory) and publishes JointState (joint_states_desired) to robot_can_node.
 - Handles cancel/abort safely: ALWAYS send STOP/HOLD before returning canceled/aborted.
 - Preemption: a new goal aborts the running one; only the latest goal is executed.
@@ -22,19 +22,25 @@ import threading
 import time
 
 import rclpy
-import yaml
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.parameter import Parameter
+from rcl_interfaces.msg import SetParametersResult
+from ament_index_python.packages import get_package_share_directory
 
-from geometry_msgs.msg import PointStamped
-from robot_interfaces.action import MoveLegs
+from geometry_msgs.msg import PointStamped, PoseStamped
+from robot_interfaces.action import MoveLegs, MovePosition
 from robot_interfaces.srv import RobotCommand
 from sensor_msgs.msg import JointState
+from std_msgs.msg import String
+
+from .wheelleg_pose_sequences import WheellegPoseSequences
+from .wheelleg_kinematics import WheellegKinematics
 
 
-class WheellegControlNode(Node):
+class WheellegControlNode(Node, WheellegPoseSequences):
     def __init__(self) -> None:
         super().__init__('wheelleg_control_node')
 
@@ -42,11 +48,13 @@ class WheellegControlNode(Node):
         # Parameters
         # -----------------------------
         self.declare_parameter('action_name', '/wheelleg/move_legs')
-        self.declare_parameter('joint_states_can_topic', '/wheelleg/joint_states_can')  # spec
+        self.declare_parameter('position_action_name', '/wheelleg/move_position')
         self.declare_parameter('joint_states_desired_topic', '/wheelleg/joint_states_desired')  # spec
-        self.declare_parameter('joint_state_topic', '/joint_states')  # gazebo/sim
         self.declare_parameter('command_service_name', '/wheelleg/control_node_command')
         self.declare_parameter('control_rate_hz', 50.0)
+        self.declare_parameter('urdf_path', '')
+        # 외부 위치 추정기가 PoseStamped를 제공할 때만 연결한다.
+        self.declare_parameter('robot_pose_source_topic', '')
         self.declare_parameter('wheel_speed', 10.0)        # 바퀴 최대 속도 (UI에서 변경 가능)
         self.declare_parameter('wheel_speed_limit', 30.0)  # UI 입력 허용 상한
         # 반응 속도 튜닝
@@ -57,9 +65,7 @@ class WheellegControlNode(Node):
         self.declare_parameter('wheel_names', ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'])
 
         action_name = self.get_parameter('action_name').value
-        state_topic = self.get_parameter('joint_states_can_topic').value
         cmd_topic = self.get_parameter('joint_states_desired_topic').value
-        joint_state_topic = self.get_parameter('joint_state_topic').value
         service_name = self.get_parameter('command_service_name').value
         self._rate = float(self.get_parameter('control_rate_hz').value)
         self._wheel_speed = float(self.get_parameter('wheel_speed').value)
@@ -68,6 +74,8 @@ class WheellegControlNode(Node):
         self._wheel_ramp = max(float(self.get_parameter('wheel_ramp_duration').value), 0.0)
         self._motor_names = list(self.get_parameter('motor_names').value)
         self._wheel_names = list(self.get_parameter('wheel_names').value)
+        self.add_on_set_parameters_callback(self._validate_control_parameters)
+        self.add_post_set_parameters_callback(self._apply_control_parameters)
 
         # -----------------------------
         # Runtime state (spec interface)
@@ -76,35 +84,47 @@ class WheellegControlNode(Node):
         self._lock = threading.Lock()
         # preemption: 최신 goal만 실행
         self._active_goal = None                # 가장 최근에 수락된 goal
-        self._exec_lock = threading.Lock()      # 모션 루프는 한 번에 하나만
+        self._revoked_goal_ids = set()
+        self._command_lock = threading.RLock()  # STOP과 명령 발행을 원자적으로 처리
         # Legacy 기본 자세(stand/land 명령 전 초기값)와 동일하게 맞춤
         self._default_leg_positions = [0.0, -180.0, -130.0, 0.0, 180.0, 130.0, 0.0, 180.0, 130.0, 0.0, -180.0, -130.0]
-        self._latest_states: dict[str, float] = {name: 0.0 for name in (self._motor_names + self._wheel_names)}
-        for n, v in zip(self._motor_names, self._default_leg_positions):
-            self._latest_states[n] = float(v)
-        # placeholder: joint-space leg positions (12) used by MoveLegs skeleton
-        self._current_leg_positions = list(self._default_leg_positions)
         self._leg_frames = ['LF', 'RF', 'LR', 'RR']
-        self._current_leg_xyz = {f: [0.0, 0.0, 0.0] for f in self._leg_frames}
+        self._kinematics = None
+        try:
+            urdf_path = self.get_parameter('urdf_path').value or os.path.join(
+                get_package_share_directory('robot_description'), 'urdf', 'dummy_wheelleg.urdf')
+            self._kinematics = WheellegKinematics(urdf_path)
+        except (OSError, KeyError, ValueError, LookupError) as exc:
+            self.get_logger().error(f'wheelleg FK unavailable: {exc}')
 
 
         # -----------------------------
         # Communication
         # -----------------------------
-        # CAN/spec 상태 피드백만 사용.
-        # /joint_states(URDF joint 이름, rad)는 monitoring/gazebo 출력이라
-        # 그대로 받으면 degree 기반 내부 상태가 깨져서 "움직였다가 초기자세로 복귀" 문제가 생김.
-        self.create_subscription(JointState, state_topic, self._on_joint_state, 10, callback_group=self._cb_group)
-        if joint_state_topic and joint_state_topic != state_topic and joint_state_topic not in ('/joint_states', 'joint_states'):
-            self.create_subscription(JointState, joint_state_topic, self._on_joint_state, 10, callback_group=self._cb_group)
+        # 기본 노드는 CAN 상태를 구독하지 않고 목표 궤적만 발행한다.
         self._cmd_pub = self.create_publisher(JointState, cmd_topic, 10)
+        self._robot_pose_pub = self.create_publisher(PoseStamped, '/wheelleg/robot_pose', 10)
+        pose_source = self.get_parameter('robot_pose_source_topic').value
+        if pose_source == '/wheelleg/robot_pose':
+            self.get_logger().warn('robot_pose_source_topic must differ from /wheelleg/robot_pose')
+        elif pose_source:
+            self.create_subscription(
+                PoseStamped, pose_source, self._robot_pose_pub.publish, 10,
+                callback_group=self._cb_group)
 
         # Spec pose topics (LF,RF,LR,RR)
-        self._leg_pose_pubs = {f: self.create_publisher(PointStamped, f'/wheelleg/{f}_leg_pose', 10) for f in self._leg_frames}
         self._leg_pose_des_pubs = {f: self.create_publisher(PointStamped, f'/wheelleg/{f}_leg_pose_desired', 10) for f in self._leg_frames}
 
         self.create_service(RobotCommand, service_name, self._on_control_command, callback_group=self._cb_group)
+        self.create_subscription(
+            String, '/wheelleg/stop', self._on_stop, 10, callback_group=self._cb_group)
 
+        self._position_action_server = ActionServer(
+            self, MovePosition, self.get_parameter('position_action_name').value,
+            execute_callback=self.execute_callback, goal_callback=self.position_goal_callback,
+            handle_accepted_callback=self.handle_accepted_callback,
+            cancel_callback=self.cancel_callback, callback_group=self._cb_group,
+        )
         self._action_server = ActionServer(
             self,
             MoveLegs,
@@ -128,14 +148,67 @@ class WheellegControlNode(Node):
 
     def goal_callback(self, goal_request: MoveLegs.Goal) -> GoalResponse:
         self.get_logger().info(f'Wheelleg goal request: mode={goal_request.mode}')
+        if (goal_request.mode or '').strip().lower() in ('forward', 'backward', 'left', 'right'):
+            self.get_logger().warn('Use /wheelleg/move_position for persistent wheel motion')
+            return GoalResponse.REJECT
+        if (not math.isfinite(goal_request.duration) or goal_request.duration <= 0 or
+                (goal_request.target_positions and
+                 (len(goal_request.target_positions) != len(self._motor_names) or
+                  not all(math.isfinite(v) for v in goal_request.target_positions)))):
+            self.get_logger().warn('Invalid wheelleg goal duration or positions')
+            return GoalResponse.REJECT
         return GoalResponse.ACCEPT
 
+    def position_goal_callback(self, goal_request: MovePosition.Goal) -> GoalResponse:
+        direction = (goal_request.target_x, goal_request.target_y, goal_request.target_z)
+        allowed = ((1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, -1.0, 0.0),
+                   (0.0, 1.0, 0.0), (0.0, 0.0, 0.0))
+        if direction not in allowed:
+            self.get_logger().warn(f'Unsupported wheel direction: {direction}')
+            return GoalResponse.REJECT
+        return GoalResponse.ACCEPT
+
+    @staticmethod
+    def _is_position_goal(goal_handle):
+        return hasattr(goal_handle.request, 'target_x')
+
     def handle_accepted_callback(self, goal_handle) -> None:
-        with self._lock:
-            if self._active_goal is not None and self._active_goal.is_active:
-                self.get_logger().info('New goal received; preempting previous goal.')
-            self._active_goal = goal_handle
+        with self._command_lock:
+            goal_key = bytes(goal_handle.goal_id.uuid).hex()
+            if goal_key in self._revoked_goal_ids:
+                self._revoked_goal_ids.discard(goal_key)
+                goal_handle.execute()
+                return
+            with self._lock:
+                if self._active_goal is not None and self._active_goal.is_active:
+                    self.get_logger().info('New goal received; preempting previous goal.')
+                self._active_goal = goal_handle
+            # 기존 stop action도 실행 잠금을 기다리지 않고 즉시 정지한다.
+            request = goal_handle.request
+            if ((self._is_position_goal(goal_handle) and
+                 (request.target_x, request.target_y, request.target_z) == (0.0, 0.0, 0.0)) or
+                    (not self._is_position_goal(goal_handle) and (request.mode or '').strip().lower() == 'stop')):
+                self._publish_stop_commands()
         goal_handle.execute()
+
+    def _on_stop(self, msg: String) -> None:
+        with self._command_lock:
+            self._revoked_goal_ids.update(msg.data.split())
+            self._stop_motion()
+
+    def _stop_motion(self) -> None:
+        with self._command_lock:
+            with self._lock:
+                self._active_goal = None
+            self._publish_stop_commands()
+
+    def _publish_motion_commands(self, goal_handle, positions, wheels) -> bool:
+        # 검사와 발행 사이에 STOP이 끼어들어 이전 목표가 재발행되는 것을 방지한다.
+        with self._command_lock:
+            if self._is_preempted(goal_handle) or goal_handle.is_cancel_requested:
+                return False
+            self._publish_joint_commands(positions, wheels)
+            return True
 
     def _is_preempted(self, goal_handle) -> bool:
         with self._lock:
@@ -145,138 +218,40 @@ class WheellegControlNode(Node):
         self.get_logger().info('Cancel requested for wheelleg goal')
         return CancelResponse.ACCEPT
 
-    def _on_joint_state(self, msg: JointState) -> None:
-        # accept both spec names and legacy joint names
-        name_map = {
-            'LF_hr_joint': 'wheelleg_q1', 'LF_hp2_joint': 'wheelleg_q2', 'LF_k_joint': 'wheelleg_q3',
-            'RF_hr_joint': 'wheelleg_q4', 'RF_hp2_joint': 'wheelleg_q5', 'RF_k_joint': 'wheelleg_q6',
-            'LR_hr_joint': 'wheelleg_q7', 'LR_hp2_joint': 'wheelleg_q8', 'LR_k_joint': 'wheelleg_q9',
-            'RR_hr_joint': 'wheelleg_q10', 'RR_hp2_joint': 'wheelleg_q11', 'RR_k_joint': 'wheelleg_q12',
-            'LF_w_joint': 'wheel_fl', 'RF_w_joint': 'wheel_fr', 'LR_w_joint': 'wheel_rl', 'RR_w_joint': 'wheel_rr',
-        }
-        with self._lock:
-            for i, name in enumerate(msg.name):
-                n = name_map.get(name, name)
-                if (n in self._motor_names or n in self._wheel_names) and i < len(msg.position):
-                    self._latest_states[n] = float(msg.position[i])
-            # keep current leg joint vector in q1..q12 order
-            self._current_leg_positions = [float(self._latest_states.get(n, 0.0)) for n in self._motor_names]
-        self._publish_leg_poses()
-
-
-    def _load_pose_sequences(self) -> dict[str, list[list[float]]]:
-        """legacy WheellegController/poses.yaml을 읽어 모드별 포즈 시퀀스를 만든다."""
-        candidates = [
-            os.path.join(os.path.dirname(__file__), 'WheellegController', 'poses.yaml'),
-        ]
-        # symlink/개발환경 fallback (src/build 경로 차이 대응)
-        candidates.append('/home/chan/robot_stable_ws/src/robot_control/robot_control/WheellegController/poses.yaml')
-        data = {}
-        used_path = None
-        for poses_path in candidates:
-            try:
-                if not os.path.exists(poses_path):
-                    continue
-                with open(poses_path, 'r', encoding='utf-8') as f:
-                    data = yaml.safe_load(f) or {}
-                used_path = poses_path
-                break
-            except Exception:  # noqa: BLE001
-                continue
-        if used_path is None:
-            self.get_logger().warn(f'poses.yaml not found, using fallback sequences. candidates={candidates}')
-            data = {}
-        else:
-            self.get_logger().info(f'Loaded pose sequences: {used_path}')
-
-        sequences: dict[str, list[list[float]]] = {}
-        if isinstance(data, dict):
-            for group_name, poses in data.items():
-                seq: list[list[float]] = []
-                if not isinstance(poses, list):
-                    continue
-                for pose_item in poses:
-                    if not isinstance(pose_item, dict):
-                        continue
-                    # 각 항목은 {"pose1": [...]} 형태
-                    for _, values in pose_item.items():
-                        if isinstance(values, list):
-                            try:
-                                nums = [float(v) for v in values]
-                            except Exception:
-                                continue
-                            if len(nums) >= len(self._motor_names):
-                                seq.append(nums[:len(self._motor_names)])
-                if seq:
-                    sequences[str(group_name)] = seq
-
-        # alias / explicit modes (UI/robot_control_node 명령명 호환)
-        # - horizontal: 일반 주행/기본 수평 자세 (hip yaw 0)
-        # - vertical  : 장애물/수직 자세 전환 (hip yaw 90deg, posture1 시퀀스)
-        # posture1: [hip0,tucked] -> [hip90,tucked]  (수평->수직)
-        # posture2: [hip90,tucked] -> [hip0,tucked]  (수직->수평)
-        if 'posture1' in sequences:
-            sequences.setdefault('vertical', [list(p) for p in sequences['posture1']])
-        if 'posture2' in sequences:
-            sequences.setdefault('horizontal', [list(p) for p in sequences['posture2']])
-        # UI 'Ascending' 버튼은 legacy에서 vertical 계열로 매핑되어 들어오므로
-        # ascending 명령도 별도 지원(있으면 ascending_mode 사용)
-        if 'ascending_mode' in sequences:
-            sequences.setdefault('ascending', [list(p) for p in sequences['ascending_mode']])
-
-        aliases = {
-            'posture_1': 'posture1',
-            'posture_2': 'posture2',
-        }
-        for alias, src in aliases.items():
-            if src in sequences and alias not in sequences:
-                sequences[alias] = [list(p) for p in sequences[src]]
-
-        # 최소 fallback (poses.yaml 누락 시에도 동작)
-        sequences.setdefault('stand', [[0.0, -150.0, -110.0, 0.0, 150.0, 110.0, 0.0, 150.0, 110.0, 0.0, -150.0, -110.0]])
-        sequences.setdefault('land',  [list(self._default_leg_positions)])
-        # fallback: posture yaml이 없을 때 horizontal/vertical 최소 동작
-        sequences.setdefault('vertical', [[-90.0, -45.42325122, -84.89565931,
-                                            90.0,  45.42325122,  84.89565931,
-                                            90.0,  45.42325122,  84.89565931,
-                                           -90.0, -45.42325122, -84.89565931]])
-        sequences.setdefault('horizontal', [[0.0, -45.42325122, -84.89565931,
-                                             0.0,  45.42325122,  84.89565931,
-                                             0.0,  45.42325122,  84.89565931,
-                                             0.0, -45.42325122, -84.89565931]])
-        # default: 현재 pose -> stand의 마지막 pose로 바로 이동 (yaml의 default는 무시)
-        sequences['default'] = [list(sequences['stand'][-1])]
-        return sequences
-
-    def _get_pose_sequence(self, mode: str) -> list[list[float]]:
-        mode = (mode or '').strip().lower()
-        if not mode:
-            return []
-        seq = self._pose_sequences.get(mode)
-        if seq:
-            return [list(p) for p in seq]
-        # legacy 명령명 일부 호환
-        if mode in ('default_f',):
-            return [list(p) for p in self._pose_sequences.get('stand', [])]
-        return []
     def _on_control_command(self, request: RobotCommand.Request, response: RobotCommand.Response):
         cmd = (request.command or '').strip().lower()
-        if cmd in ('calibration', 'calibrate') and request.enable:
-            # treat current angles as zero reference
-            with self._lock:
-                for n in self._motor_names + self._wheel_names:
-                    if n in self._latest_states:
-                        self._latest_states[n] = 0.0
-                self._current_leg_positions = [0.0] * len(self._motor_names)
-            self._publish_stop_commands()
+        if cmd == 'stop' and request.enable:
+            self._stop_motion()
             response.success = True
-            response.message = 'wheelleg calibration: current motor angles set as initial'
+            response.message = 'wheelleg stopped'
+            return response
+        if cmd in ('calibration', 'calibrate') and request.enable:
+            with self._command_lock:
+                with self._lock:
+                    self._active_goal = None
+                self._publish_joint_commands([0.0] * len(self._motor_names))
+            response.success = True
+            response.message = 'wheelleg calibration: zero target published'
             return response
         if cmd == 'set_wheel_speed':
             return self._set_wheel_speed(request.target, response)
         response.success = True
         response.message = f'wheelleg accepted: {request.command}'
         return response
+
+    def _validate_control_parameters(self, parameters):
+        for parameter in parameters:
+            if parameter.name == 'wheel_speed':
+                if (not isinstance(parameter.value, (int, float)) or
+                        not math.isfinite(parameter.value) or
+                        not 0.0 <= parameter.value <= self._wheel_speed_limit):
+                    return SetParametersResult(successful=False, reason='wheel_speed outside allowed range')
+        return SetParametersResult(successful=True)
+
+    def _apply_control_parameters(self, parameters):
+        for parameter in parameters:
+            if parameter.name == 'wheel_speed':
+                self._wheel_speed = float(parameter.value)
 
     def _set_wheel_speed(self, text: str, response):
         try:
@@ -288,15 +263,68 @@ class WheellegControlNode(Node):
             response.success = False
             response.message = f'wheel speed must be 0 ~ {self._wheel_speed_limit:g} (got {text})'
             return response
-        self._wheel_speed = speed
+        result = self.set_parameters([Parameter('wheel_speed', value=speed)])[0]
+        if not result.successful:
+            response.success = False
+            response.message = result.reason
+            return response
         response.success = True
         response.message = f'wheel speed set to {speed:g} (applies from next move)'
         return response
 
     def execute_callback(self, goal_handle):
-        # 이전 goal의 루프가 빠져나간 뒤에 시작 (두 루프가 동시에 publish하지 않도록)
-        with self._exec_lock:
-            return self._execute_motion(goal_handle)
+        # 오래된 실행은 즉시 선점 여부를 확인한다. 발행은 _command_lock으로 보호한다.
+        if self._is_position_goal(goal_handle):
+            return self._execute_position_motion(goal_handle)
+        return self._execute_motion(goal_handle)
+
+    def _execute_position_motion(self, goal_handle):
+        start = self.get_clock().now()
+        result = MovePosition.Result()
+        goal = goal_handle.request
+        direction = (goal.target_x, goal.target_y, goal.target_z)
+        v = self._wheel_speed
+        wheel_targets = {
+            (1.0, 0.0, 0.0): [v, v, v, v],
+            (-1.0, 0.0, 0.0): [-v, -v, -v, -v],
+            (0.0, -1.0, 0.0): [v, -v, -v, v],
+            (0.0, 1.0, 0.0): [-v, v, v, -v],
+            (0.0, 0.0, 0.0): [0.0] * len(self._wheel_names),
+        }
+        with self._command_lock:
+            if not self._publish_motion_commands(goal_handle, list(self._last_leg_cmd), wheel_targets[direction]):
+                goal_handle.abort()
+                result.message = 'Wheel motion preempted'
+                return result
+        if direction == (0.0, 0.0, 0.0):
+            goal_handle.succeed()
+            result.success = True
+            result.message = 'Wheelleg stopped'
+            result.elapsed_time = (self.get_clock().now() - start).nanoseconds / 1e9
+            return result
+
+        # duration은 사용하지 않는다. 타이머가 최신 목표를 계속 발행한다.
+        while rclpy.ok():
+            with self._command_lock:
+                if self._is_preempted(goal_handle):
+                    goal_handle.abort()
+                    result.message = 'Wheel motion preempted'
+                    break
+                if goal_handle.is_cancel_requested:
+                    self._stop_motion()
+                    goal_handle.canceled()
+                    result.message = 'Wheel motion canceled'
+                    break
+            time.sleep(1.0 / max(self._rate, 1.0))
+        else:
+            with self._command_lock:
+                if not self._is_preempted(goal_handle):
+                    self._stop_motion()
+            if goal_handle.is_active:
+                goal_handle.abort()
+            result.message = 'ROS shutdown'
+        result.elapsed_time = (self.get_clock().now() - start).nanoseconds / 1e9
+        return result
 
     def _abort_preempted(self, goal_handle, result, start):
         self.get_logger().warn('Wheelleg goal preempted by a newer goal.')
@@ -305,7 +333,7 @@ class WheellegControlNode(Node):
         result.message = 'Preempted by a newer goal'
         result.elapsed_time = (self.get_clock().now() - start).nanoseconds / 1e9
         with self._lock:
-            result.current_positions = list(self._current_leg_positions)
+            result.current_positions = list(self._last_leg_cmd)
         return result
 
     def _execute_motion(self, goal_handle):
@@ -320,13 +348,16 @@ class WheellegControlNode(Node):
 
         # stop은 보간 없이 즉시 바퀴 0 + 현재 자세 hold
         if (goal.mode or '').strip().lower() == 'stop' and not goal_handle.is_cancel_requested:
-            self._publish_stop_commands()
+            with self._command_lock:
+                if self._is_preempted(goal_handle):
+                    return self._abort_preempted(goal_handle, result, start)
+                self._publish_stop_commands()
             goal_handle.succeed()
             result.success = True
             result.message = 'Wheelleg stopped'
             result.elapsed_time = (self.get_clock().now() - start).nanoseconds / 1e9
             with self._lock:
-                result.current_positions = list(self._current_leg_positions)
+                result.current_positions = list(self._last_leg_cmd)
             return result
 
         total_duration = max(float(goal.duration), 0.1)
@@ -334,7 +365,7 @@ class WheellegControlNode(Node):
         dt = 1.0 / rate
         mode = (goal.mode or '').strip().lower()
         with self._lock:
-            current = list(self._current_leg_positions)
+            current = list(self._last_leg_cmd)
             # 마지막으로 보낸 바퀴 속도에서 이어서 ramp
             current_wheels = list(self._last_wheel_cmd)
 
@@ -377,18 +408,13 @@ class WheellegControlNode(Node):
             # yaml에 없거나 모드 미지정이면 현재 자세 유지
             sequence = [list(current)]
 
-        # publish desired poses (placeholder: same xyz for frames)
         final_target = sequence[-1]
-        for idx, f in enumerate(self._leg_frames):
-            base = idx * 3
-            xyz = final_target[base:base+3] if len(final_target) >= base+3 else self._current_leg_xyz.get(f, [0.0,0.0,0.0])
-            self._publish_point(self._leg_pose_des_pubs[f], xyz)
 
         # legacy stand_command.move_to_pose()처럼 "현재 -> pose1 -> pose2 -> ..." 순차 보간
         segment_count = max(len(sequence), 1)
         seg_duration = total_duration / segment_count
-        if not is_wheel_mode:
-            # 포즈 이동은 goal.duration이 길어도 상한을 적용 (바퀴 모드의 duration은 주행 시간)
+        if not is_wheel_mode and not goal.target_positions:
+            # 기존 모드 직접 호출의 호환 경로에만 구간 상한을 적용한다.
             seg_duration = min(seg_duration, self._max_seg_duration)
         steps = max(int(round(seg_duration * rate)), 1)
         next_tick = time.monotonic()
@@ -401,13 +427,15 @@ class WheellegControlNode(Node):
             for i in range(steps):
                 if goal_handle.is_cancel_requested:
                     self.get_logger().warn('Wheelleg goal canceled; sending STOP.')
-                    self._publish_stop_commands()
+                    with self._command_lock:
+                        if not self._is_preempted(goal_handle):
+                            self._publish_stop_commands()
                     goal_handle.canceled()
                     result.success = False
                     result.message = 'Canceled by request'
                     result.elapsed_time = (self.get_clock().now() - start).nanoseconds / 1e9
                     with self._lock:
-                        result.current_positions = list(self._current_leg_positions)
+                        result.current_positions = list(self._last_leg_cmd)
                     return result
 
                 if self._is_preempted(goal_handle):
@@ -427,17 +455,13 @@ class WheellegControlNode(Node):
                 else:
                     wheel_cmd = [0.0] * len(self._wheel_names)
 
-                self._publish_joint_commands(cmd_positions, wheel_cmd)
-                with self._lock:
-                    self._current_leg_positions = list(cmd_positions)
-                    for n, v in zip(self._motor_names, cmd_positions):
-                        self._latest_states[n] = float(v)
-                    for n, v in zip(self._wheel_names, wheel_cmd):
-                        self._latest_states[n] = float(v)
+                if not self._publish_motion_commands(goal_handle, cmd_positions, wheel_cmd):
+                    return self._abort_preempted(goal_handle, result, start)
 
                 feedback.progress = float(global_alpha)
                 feedback.remaining = [float(t - c) for t, c in zip(final_target, cmd_positions)]
-                goal_handle.publish_feedback(feedback)
+                if (i + 1) % max(1, int(rate / 5)) == 0 or i + 1 == steps:
+                    goal_handle.publish_feedback(feedback)
                 # publish에 걸린 시간만큼 빼고 대기 (루프가 점점 늘어지지 않도록)
                 next_tick += dt
                 time.sleep(max(0.0, next_tick - time.monotonic()))
@@ -448,18 +472,13 @@ class WheellegControlNode(Node):
         # hold last commanded target, but always stop wheels on completion.
         hold = list(sequence[-1])
         hold_wheels = [0.0] * len(self._wheel_names)
-        with self._lock:
-            self._current_leg_positions = list(hold)
-            for n, v in zip(self._motor_names, hold):
-                self._latest_states[n] = float(v)
-            for n in self._wheel_names:
-                self._latest_states[n] = 0.0
-        self._publish_joint_commands(hold, hold_wheels)
+        if not self._publish_motion_commands(goal_handle, hold, hold_wheels):
+            return self._abort_preempted(goal_handle, result, start)
         goal_handle.succeed()
         result.success = True
         result.message = f'Wheelleg mode={goal.mode} done ({len(sequence)} poses)'
         result.elapsed_time = (self.get_clock().now() - start).nanoseconds / 1e9
-        result.current_positions = list(self._current_leg_positions)
+        result.current_positions = list(self._last_leg_cmd)
         return result
 
     def _publish_joint_commands(self, joint_positions: list[float], wheel_commands: list[float] | None = None) -> None:
@@ -475,27 +494,23 @@ class WheellegControlNode(Node):
         js.position = leg + wheel
         js.velocity = [0.0] * len(self._motor_names) + wheel
         self._cmd_pub.publish(js)
-
-        self._publish_leg_poses()
+        self._publish_leg_poses(leg, desired=True)
 
     def _republish_last_command(self) -> None:
-        # action이 없을 때도 마지막 목표를 유지해 RViz/Gazebo가 상태를 계속 받게 함
-        with self._lock:
-            leg = list(getattr(self, '_last_leg_cmd', [0.0] * len(self._motor_names)))
-            wheel = list(getattr(self, '_last_wheel_cmd', [0.0] * len(self._wheel_names)))
-        js = JointState()
-        js.header.stamp = self.get_clock().now().to_msg()
-        js.name = list(self._motor_names) + list(self._wheel_names)
-        js.position = leg + wheel
-        js.velocity = [0.0] * len(self._motor_names) + wheel
-        self._cmd_pub.publish(js)
+        # STOP과 재전송이 동시에 실행되어 이전 바퀴 명령이 나가지 않도록 한다.
+        with self._command_lock:
+            leg = list(self._last_leg_cmd)
+            wheel = list(self._last_wheel_cmd)
+            js = JointState()
+            js.header.stamp = self.get_clock().now().to_msg()
+            js.name = list(self._motor_names) + list(self._wheel_names)
+            js.position = leg + wheel
+            js.velocity = [0.0] * len(self._motor_names) + wheel
+            self._cmd_pub.publish(js)
 
     def _publish_stop_commands(self) -> None:
-        with self._lock:
-            positions = [float(self._latest_states.get(name, 0.0)) for name in self._motor_names]
-        # _publish_joint_commands를 써야 _last_*_cmd도 갱신되어,
-        # 재전송 타이머가 STOP 이전 명령을 다시 보내지 않음
-        self._publish_joint_commands(positions, [0.0] * len(self._wheel_names))
+        with self._command_lock:
+            self._publish_joint_commands(list(self._last_leg_cmd), [0.0] * len(self._wheel_names))
 
         self.get_logger().info('Published STOP/HOLD commands for wheelleg motors.')
 
@@ -506,15 +521,18 @@ class WheellegControlNode(Node):
         msg.point.x, msg.point.y, msg.point.z = [float(v) for v in xyz]
         pub.publish(msg)
 
-    def _publish_leg_poses(self):
-        # placeholder: expose joint-group positions as xyz for visibility/spec topics
-        with self._lock:
-            vals = list(self._current_leg_positions)
-        for idx, f in enumerate(self._leg_frames):
-            base = idx * 3
-            xyz = vals[base:base+3] if len(vals) >= base+3 else [0.0,0.0,0.0]
-            self._current_leg_xyz[f] = list(xyz)
-            self._publish_point(self._leg_pose_pubs[f], xyz)
+    def _publish_leg_poses(self, positions, desired=True):
+        # 기본 노드는 목표 관절값에서 계산한 좌표만 발행한다.
+        if self._kinematics is None:
+            return
+        try:
+            centers = self._kinematics.wheel_centers(positions)
+        except ValueError as exc:
+            self.get_logger().warn(f'cannot publish leg positions: {exc}')
+            return
+        for frame, xyz in centers.items():
+            self._publish_point(self._leg_pose_des_pubs[frame], xyz)
+
 
 def main(args=None) -> None:
     rclpy.init(args=args)

@@ -37,9 +37,6 @@ def generate_launch_description() -> LaunchDescription:
             name='wheelleg_control_node', output='screen',
             parameters=[config, {
                 'use_sim_time': use_sim_time,
-                # /joint_states는 rad/URDF joint 이름이라 wheelleg_control_node 내부(deg, wheelleg_q*)와 단위가 다름.
-                # Gazebo 브리지는 desired 명령 토픽만 사용하므로 여기서는 spec can-state 토픽을 유지.
-                'joint_states_can_topic': '/wheelleg/joint_states_can',
             }],
         ),
         # spec desired JointState -> gz_ros2_control command topics

@@ -1,225 +1,242 @@
-"""wheelleg_ui_window
+"""Wheelleg UI layout and interaction."""
 
-wheelleg 구동에 필요한 UI만 담은 PyQt5 창. `robot_ui_node`에 붙는다.
-(.ui 생성 파일인 UI_window_latest.py 없이 코드로 레이아웃 구성)
-
-연결 대상:
-- /can_node_command            : activation / calibration
-- /robot/control_node_command  : land / stand / default / horizontal / vertical
-- /wheelleg/move_legs          : 방향키 이동, 정지 (MoveLegs action)
-"""
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
-if TYPE_CHECKING:  # 순환 import 방지
+if TYPE_CHECKING:
     from ..robot_ui_node import RobotUiNode
 
-# (버튼 라벨, can_node_command target)
-TARGETS = (('ALL', 'robot'), ('Joint', 'wheelleg'), ('Wheel', 'wheel'))
 
-# (버튼 라벨, control_node_command command)
-MODES = (('Land', 'land'), ('Stand', 'stand'), ('Default', 'default'),
+MODES = (('Land', 'land'), ('Stand', 'stand'),
          ('Horizontal', 'horizontal'), ('Vertical', 'vertical'))
-
-# (라벨, MoveLegs mode, grid row, grid col, 키보드 단축키)
 ARROWS = (('▲', 'forward', 0, 1, QtCore.Qt.Key_Up),
           ('◀', 'left', 1, 0, QtCore.Qt.Key_Left),
           ('▶', 'right', 1, 2, QtCore.Qt.Key_Right),
           ('▼', 'backward', 2, 1, QtCore.Qt.Key_Down))
 
-MOVE_DURATION = 2.0  # [s] 방향키 1회 이동 시간 기본값 (UI에서 변경 가능)
-MOVE_DURATION_RANGE = (0.2, 60.0)  # [s] 입력 허용 범위
+STYLE = """
+QGroupBox { font-weight: bold; border: 1px solid #b8b8b8; margin-top: 20px; }
+QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 8px; }
+QPushButton { min-height: 34px; padding: 3px 10px; }
+QPushButton[selection="true"]:checked { background: #278447; color: white; }
+QPushButton[activation="true"]:unchecked { background: #bd3030; color: white; }
+QPushButton[activation="true"]:checked { background: #278447; color: white; }
+QPushButton#stopButton { background-color: #bd3030; color: white; border: 1px solid #a42828; border-radius: 4px; }
+QPushButton#stopButton:checked { background-color: #278447; color: white; border: 1px solid #216d3b; border-radius: 4px; }
+"""
 
 
 class WheellegUiWindow(QtWidgets.QMainWindow):
-    """wheelleg 전용 조작 창."""
+    """Two-column control panel with a shared mode and movement selection."""
 
     def __init__(self, node: "RobotUiNode", parent=None) -> None:
         super().__init__(parent)
         self._node = node
-        self.setWindowTitle('Wheelleg UI')
-        self.resize(720, 720)
-        self._move_duration = MOVE_DURATION
+        self._selected_actions = {'mode': None, 'move': None}
+        self._action_buttons = {}
+        self._action_groups = {}
+        for section in self._selected_actions:
+            group = QtWidgets.QButtonGroup(self)
+            group.setExclusive(True)
+            self._action_groups[section] = group
+        self.setWindowTitle('Wheelleg Control')
+        self.resize(960, 650)
+        self.setStyleSheet(STYLE)
 
-        root = QtWidgets.QWidget(self)
+        root = QtWidgets.QWidget()
         self.setCentralWidget(root)
-        layout = QtWidgets.QVBoxLayout(root)
+        outer = QtWidgets.QVBoxLayout(root)
+        if node._ui_preview:
+            banner = QtWidgets.QLabel('UI 미리보기 · 외부 명령 전송 꺼짐')
+            banner.setStyleSheet('color: #98630b; padding: 4px;')
+            outer.addWidget(banner)
+        splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+        outer.addWidget(splitter, 1)
+        left, right = QtWidgets.QWidget(), QtWidgets.QWidget()
+        left_layout = QtWidgets.QVBoxLayout(left)
+        right_layout = QtWidgets.QVBoxLayout(right)
+        for build in (self._build_activation, self._build_calibration,
+                      self._build_modes, self._build_parameters):
+            left_layout.addWidget(build())
+        left_layout.addStretch()
+        right_layout.addWidget(self._build_move())
+        right_layout.addWidget(self._build_log(), 1)
+        splitter.addWidget(left)
+        splitter.addWidget(right)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 2)
 
-        top = QtWidgets.QHBoxLayout()
-        top.addWidget(self._build_activation())
-        top.addWidget(self._build_calibration())
-        layout.addLayout(top)
-        layout.addWidget(self._build_modes())
-        layout.addWidget(self._build_speed())
-        layout.addWidget(self._build_duration())
-        layout.addWidget(self._build_move())
-        layout.addWidget(self._build_log(), stretch=1)
+        node.log_listener = self._append_log
+        node.ros_log_listener = self._append_ros_log
+        self.log('UI ready')
 
-        # 노드의 서비스 응답 / action 결과도 로그 창에 표시
-        self._node.log_listener = self._append_log
-        self.log('UI ready.')
-
-    # ------------------------------------------------------------------
-    # 레이아웃
-    # ------------------------------------------------------------------
     @staticmethod
-    def _button(text: str, slot, height: int = 36) -> QtWidgets.QPushButton:
+    def _button(text, slot):
         button = QtWidgets.QPushButton(text)
-        button.setMinimumHeight(height)
-        button.setFocusPolicy(QtCore.Qt.NoFocus)  # 방향키가 포커스 이동에 쓰이지 않도록
+        button.setFocusPolicy(QtCore.Qt.NoFocus)
         button.clicked.connect(slot)
         return button
 
-    def _build_activation(self) -> QtWidgets.QGroupBox:
+    @staticmethod
+    def _center_section(layout):
+        # 테두리 안쪽의 위아래 여백을 같게 유지한다.
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setAlignment(QtCore.Qt.AlignVCenter)
+        return layout
+
+    def _build_activation(self):
         box = QtWidgets.QGroupBox('Activation')
-        row = QtWidgets.QHBoxLayout(box)
+        row = self._center_section(QtWidgets.QHBoxLayout(box))
         self._activation_buttons = {}
-        for label, target in TARGETS:
+        for label, target in (('CAN', 'can'), ('Wheelleg', 'wheelleg')):
             button = self._button(f'{label} OFF', lambda checked, t=target: self._activation(t, checked))
             button.setCheckable(True)
-            button.setStyleSheet('QPushButton:checked { background: #2e7d32; color: white; }')
+            button.setProperty('activation', True)
             self._activation_buttons[target] = (button, label)
             row.addWidget(button)
         return box
 
-    def _build_calibration(self) -> QtWidgets.QGroupBox:
+    def _build_calibration(self):
         box = QtWidgets.QGroupBox('Calibration')
-        row = QtWidgets.QHBoxLayout(box)
-        for label, target in TARGETS:
+        row = self._center_section(QtWidgets.QHBoxLayout(box))
+        for label, target in (('Joint', 'joint'), ('Wheel', 'wheel')):
             row.addWidget(self._button(label, lambda _, t=target: self._calibration(t)))
         return box
 
-    def _build_modes(self) -> QtWidgets.QGroupBox:
-        box = QtWidgets.QGroupBox('Mode')
-        row = QtWidgets.QHBoxLayout(box)
-        for label, command in MODES:
-            row.addWidget(self._button(label, lambda _, c=command: self._mode(c)))
+    def _action_button(self, label, command, section):
+        button = self._button(label, lambda _, c=command, s=section: self._action(c, s))
+        button.setCheckable(True)
+        if command == 'stop':
+            button.setObjectName('stopButton')
+        else:
+            button.setProperty('selection', True)
+        self._action_groups[section].addButton(button)
+        self._action_buttons[command] = button
+        return button
+
+    def _build_modes(self):
+        box = QtWidgets.QGroupBox('Mode Change')
+        grid = self._center_section(QtWidgets.QGridLayout(box))
+        for i, (label, command) in enumerate(MODES):
+            grid.addWidget(self._action_button(label, command, 'mode'), i // 2, i % 2)
         return box
 
-    def _build_speed(self) -> QtWidgets.QGroupBox:
-        box = QtWidgets.QGroupBox('Wheel Max Speed')
-        row = QtWidgets.QHBoxLayout(box)
-        self._speed_edit = QtWidgets.QLineEdit('10.0')
-        self._speed_edit.setMinimumHeight(36)
-        self._speed_edit.setFocusPolicy(QtCore.Qt.ClickFocus)  # 시작할 때 포커스를 갖지 않도록
-        self._speed_edit.returnPressed.connect(self._apply_speed)
-        self._speed_edit.installEventFilter(self)
-        row.addWidget(self._speed_edit)
-        row.addWidget(self._button('Apply', self._apply_speed))
+    def _build_parameters(self):
+        box = QtWidgets.QGroupBox('Parameter Setting')
+        grid = self._center_section(QtWidgets.QGridLayout(box))
+        self._parameter_edits = {}
+        for row, (label, name, default) in enumerate((
+                ('Wheel max speed', 'wheel_speed', '10.0'),
+                ('Sequence duration [s]', 'sequence_duration', '2.0'))):
+            edit = QtWidgets.QLineEdit(default)
+            edit.setValidator(QtGui.QDoubleValidator(0.01, 100000.0, 3, edit))
+            edit.returnPressed.connect(lambda n=name: self._apply_parameter(n))
+            edit.installEventFilter(self)
+            self._parameter_edits[name] = edit
+            grid.addWidget(QtWidgets.QLabel(label), row, 0)
+            grid.addWidget(edit, row, 1)
+            grid.addWidget(self._button('Apply', lambda _, n=name: self._apply_parameter(n)), row, 2)
         return box
 
-    def _build_duration(self) -> QtWidgets.QGroupBox:
-        box = QtWidgets.QGroupBox('Move Time [s]')
-        row = QtWidgets.QHBoxLayout(box)
-        self._duration_edit = QtWidgets.QLineEdit(str(MOVE_DURATION))
-        self._duration_edit.setMinimumHeight(36)
-        self._duration_edit.setFocusPolicy(QtCore.Qt.ClickFocus)
-        self._duration_edit.returnPressed.connect(self._apply_duration)
-        self._duration_edit.installEventFilter(self)
-        row.addWidget(self._duration_edit)
-        row.addWidget(self._button('Apply', self._apply_duration))
+    def _build_move(self):
+        box = QtWidgets.QGroupBox('Move Robot')
+        grid = self._center_section(QtWidgets.QGridLayout(box))
+        for label, command, row, col, key in ARROWS:
+            grid.addWidget(self._action_button(label, command, 'move'), row, col)
+            self._shortcut(key, lambda c=command: self._action(c, 'move'))
+        grid.addWidget(self._action_button('STOP', 'stop', 'move'), 1, 1)
+        self._shortcut(QtCore.Qt.Key_Space, lambda: self._action('stop', 'move'))
         return box
 
-    def eventFilter(self, obj, event) -> bool:
-        # 입력칸에 포커스가 있어도 Space는 STOP으로 동작하게 함
+    def _shortcut(self, key, slot):
+        shortcut = QtWidgets.QShortcut(QtGui.QKeySequence(key), self)
+        shortcut.setAutoRepeat(False)
+        shortcut.activated.connect(slot)
+
+    def eventFilter(self, obj, event):
         if (isinstance(obj, QtWidgets.QLineEdit) and event.type() == QtCore.QEvent.ShortcutOverride
                 and event.key() == QtCore.Qt.Key_Space):
             event.ignore()
             return True
         return super().eventFilter(obj, event)
 
-    def _build_move(self) -> QtWidgets.QGroupBox:
-        box = QtWidgets.QGroupBox('Move  (키보드: 방향키, Space=STOP)')
-        grid = QtWidgets.QGridLayout(box)
-        for label, mode, row, col, key in ARROWS:
-            grid.addWidget(self._button(label, lambda _, m=mode: self._move(m), 48), row, col)
-            self._shortcut(key, lambda m=mode: self._move(m))
-        stop = self._button('STOP', self._stop, 48)
-        stop.setStyleSheet('background: #c62828; color: white; font-weight: bold;')
-        grid.addWidget(stop, 1, 1)
-        self._shortcut(QtCore.Qt.Key_Space, self._stop)
-        return box
-
-    def _shortcut(self, key, slot) -> None:
-        shortcut = QtWidgets.QShortcut(QtGui.QKeySequence(key), self)
-        shortcut.setAutoRepeat(False)  # 키를 누르고 있어도 goal은 한 번만 전송
-        shortcut.activated.connect(slot)
-
-    def _build_log(self) -> QtWidgets.QGroupBox:
-        box = QtWidgets.QGroupBox('System Log')
+    def _build_log(self):
+        box = QtWidgets.QGroupBox('Log Monitor')
         column = QtWidgets.QVBoxLayout(box)
         self._log_view = QtWidgets.QPlainTextEdit()
         self._log_view.setReadOnly(True)
-        self._log_view.setMaximumBlockCount(500)
-        self._log_view.setFocusPolicy(QtCore.Qt.NoFocus)
-        column.addWidget(self._log_view)
-        column.addWidget(self._button('Clear', self._log_view.clear, 28))
+        self._log_view.setMaximumBlockCount(1000)
+        column.addWidget(self._log_view, 1)
+        column.addWidget(self._button('Clear', self._log_view.clear))
         return box
 
-    # ------------------------------------------------------------------
-    # 로그
-    # ------------------------------------------------------------------
-    def _append_log(self, text: str) -> None:
+    def _append_log(self, text):
         now = QtCore.QTime.currentTime().toString('HH:mm:ss')
         self._log_view.appendPlainText(f'[{now}] {text}')
 
-    def log(self, text: str) -> None:
+    def _append_ros_log(self, msg):
+        self._append_log(f'[ROS {msg.name}] {msg.msg}')
+
+    def log(self, text):
         self._append_log(text)
         self._node.get_logger().info(f'[UI] {text}')
 
-    # ------------------------------------------------------------------
-    # 슬롯
-    # ------------------------------------------------------------------
-    def _activation(self, target: str, enable: bool) -> None:
+    def _activation(self, target, enable):
         button, label = self._activation_buttons[target]
-        ok = self._node.send_can_command('activation', target, enable)
-        if not ok:  # 전송 실패 시 버튼 상태 원복
-            enable = not enable
-            button.setChecked(enable)
-        button.setText(f'{label} {"ON" if enable else "OFF"}')
-        self.log(f'activation {target} -> {"ON" if enable else "OFF"} (sent={ok})')
+        button.setEnabled(False)
 
-    def _calibration(self, target: str) -> None:
-        ok = self._node.send_can_command('calibration', target, True)
-        self.log(f'calibration {target} (sent={ok})')
+        def done(success, message):
+            state = enable if success else not enable
+            button.setChecked(state)
+            button.setText(f'{label} {"ON" if state else "OFF"}')
+            button.setEnabled(True)
+            self.log(f'{label} activation: {message} (success={success})')
 
-    def _mode(self, command: str) -> None:
-        ok = self._node.send_control_command(command, 'robot', True)
-        self.log(f'mode {command} (sent={ok})')
+        self._node.request_activation(target, enable, done)
 
-    def _apply_speed(self) -> None:
-        text = self._speed_edit.text().strip()
+    def _calibration(self, target):
+        self._node.request_calibration(
+            target, lambda ok, msg: self.log(f'calibration {target}: {msg} (success={ok})'))
+
+    def _select_action(self, command, section):
+        group = self._action_groups[section]
+        group.setExclusive(False)
+        for button in group.buttons():
+            button.setChecked(False)
+        if command is not None:
+            self._action_buttons[command].setChecked(True)
+        group.setExclusive(True)
+        self._selected_actions[section] = command
+
+    def _action(self, command, section):
+        previous = self._selected_actions[section]
+        self._select_action(command, section)
+
+        def done(success, message):
+            if not success and self._selected_actions[section] == command:
+                self._select_action(previous, section)
+            self.log(f'{command}: {message} (success={success})')
+
+        self._node.request_wheelleg_mode(command, done)
+
+    def _apply_parameter(self, name):
+        edit = self._parameter_edits[name]
         try:
-            speed = float(text)
+            value = float(edit.text())
+            if not math.isfinite(value) or not 0.01 <= value <= 100000:
+                raise ValueError
         except ValueError:
-            self.log(f'wheel speed: not a number "{text}"')
+            self.log(f'{name}: 유효한 양수를 입력하세요')
             return
-        ok = self._node.set_wheel_speed(speed)
-        self.log(f'set wheel speed {speed:g} (sent={ok})')
-        self._speed_edit.clearFocus()  # 방향키를 다시 주행에 사용
+        self._node.request_ui_parameter(
+            name, value, lambda ok, msg: self.log(f'{name}: {msg} (success={ok})'))
+        edit.clearFocus()
 
-    def _apply_duration(self) -> None:
-        text = self._duration_edit.text().strip()
-        low, high = MOVE_DURATION_RANGE
-        try:
-            duration = float(text)
-        except ValueError:
-            duration = -1.0
-        if not low <= duration <= high:  # nan도 여기서 걸러짐
-            self.log(f'move time must be {low:g} ~ {high:g} s (got "{text}")')
-            self._duration_edit.setText(str(self._move_duration))  # 사용 중인 값으로 원복
-        else:
-            self._move_duration = duration
-            self.log(f'move time set to {duration:g} s')
-        self._duration_edit.clearFocus()
-
-    def _move(self, mode: str) -> None:
-        ok = self._node.send_wheelleg_command(mode, self._move_duration)
-        self.log(f'move {mode} {self._move_duration:g} s (sent={ok})')
-
-    def _stop(self) -> None:
-        ok = self._node.stop_wheelleg()
-        self.log(f'STOP (sent={ok})')
+    def closeEvent(self, event):
+        self._node.log_listener = None
+        self._node.ros_log_listener = None
+        super().closeEvent(event)
